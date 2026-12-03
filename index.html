@@ -39,7 +39,7 @@
           </div>
 
           <div class="canvas-wrap">
-            <canvas id="catCanvas" width="760" height="500"></canvas>
+            <canvas id="catCanvas" width="760" height="440"></canvas>
           </div>
 
           <!-- Barra de estado emocional interno -->
@@ -60,6 +60,86 @@
               <div class="mood-label"><span>Sueño / Flojera</span><span id="sleepVal">20%</span></div>
               <div class="progress-track"><div class="progress-fill sleep" id="sleepBar"></div></div>
             </div>
+          </div>
+        </section>
+
+        <!-- Panel DSP: Señal x[n], Framing, Energía E, RMS R, Picos y Espectro -->
+        <section class="panel telemetry-panel">
+          <div class="panel-head-row">
+            <h2>1–3. Señal x[n], Framing, Energía (E / RMS) y Picos</h2>
+            <span class="peak-led" id="peakLed">PICO</span>
+          </div>
+
+          <!-- Parámetros DSP según diagrama Audio Pet -->
+          <div class="dsp-grid">
+            <div class="stat-box">
+              <span class="stat-label">Framing (N / Hop)</span>
+              <strong class="stat-value dsp-val" id="framingReadout">1024 / ~750</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Energy E = &Sigma;x&sup2;[n]</span>
+              <strong class="stat-value dsp-val" id="rawEnergyReadout">0.000</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">RMS R = &radic;(E/N)</span>
+              <strong class="stat-value dsp-val" id="rawRmsReadout">0.000</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Energía (%)</span>
+              <strong class="stat-value" id="energyReadout">0%</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Pico Máximo</span>
+              <strong class="stat-value accent-peak" id="peakReadout">0%</strong>
+            </div>
+            <div class="stat-box">
+              <span class="stat-label">Picos/min</span>
+              <strong class="stat-value" id="peakCountReadout">0</strong>
+            </div>
+          </div>
+
+          <div class="viz-split">
+            <!-- Osciloscopio de entrada x[n] [-1, 1] -->
+            <div class="viz-block">
+              <div class="viz-caption">
+                <span>1. Audio Input x[n] (Amplitud [-1, 1])</span>
+                <span id="sampleRateReadout">48.0 kHz</span>
+              </div>
+              <canvas id="waveCanvas" width="420" height="95"></canvas>
+            </div>
+
+            <!-- Espectro de Frecuencias -->
+            <div class="viz-block">
+              <div class="viz-caption">
+                <span>Espectro (Graves · Medios · Agudos)</span>
+                <span id="dominantBand">Silencio</span>
+              </div>
+              <canvas id="spectrumCanvas" width="420" height="95"></canvas>
+            </div>
+          </div>
+
+          <!-- Gráfica de Energía + Picos + Umbral -->
+          <div class="viz-block">
+            <div class="viz-caption">
+              <span>3. Event Detection: Energía vs Umbral Adaptativo y Picos</span>
+              <span class="legend">
+                <i class="dot dot-energy"></i>Energía
+                <i class="dot dot-thresh"></i>Umbral
+                <i class="dot dot-peak"></i>Pico
+              </span>
+            </div>
+            <canvas id="energyCanvas" width="720" height="115"></canvas>
+          </div>
+
+          <!-- Bandas y Detección Musical -->
+          <div class="bands-row">
+            <div class="band-pill">Graves <strong id="bassVal">0%</strong></div>
+            <div class="band-pill">Medios <strong id="midVal">0%</strong></div>
+            <div class="band-pill">Agudos <strong id="highVal">0%</strong></div>
+          </div>
+          <div class="music-telemetry-row">
+            <span>Detección de Música (Ritmo + Tonalidad)</span>
+            <strong id="musicDetectVal">0%</strong>
           </div>
         </section>
 
@@ -132,11 +212,60 @@
         </section>
       </div>
 
-      <!-- Panel de Audio, Energía y Picos -->
+      <!-- Barra lateral derecha: Calibración arriba (al lado del gato) + Fuentes de Audio -->
       <aside class="sidebar">
+        <!-- Ajustes de Sensibilidad y Calibración (ubicado al lado del gato) -->
+        <section class="panel tuning-panel">
+          <div class="panel-head-row">
+            <h2>Calibración</h2>
+            <button id="btnCalibrateNoise" class="btn btn-small btn-ghost" title="Mide 1.8s de silencio para limpiar ruido de fondo del micrófono">🎚️ Calibrar Silencio</button>
+          </div>
+
+          <div class="preset-row">
+            <button class="btn-chip preset-btn" data-preset="mic">🎙️ Modo Micrófono</button>
+            <button class="btn-chip preset-btn" data-preset="music">🎵 Modo Música</button>
+            <button class="btn-chip preset-btn" data-preset="startle">⚡ Modo Sustos</button>
+          </div>
+
+          <div class="tuning-sliders-grid">
+            <div class="slider-group">
+              <label>
+                <span>Sensibilidad General</span>
+                <span id="gainVal">1.4x</span>
+              </label>
+              <input type="range" id="gainSlider" min="0.5" max="4.5" step="0.1" value="1.4" />
+            </div>
+            <div class="slider-group">
+              <label>
+                <span>Ganancia Micrófono</span>
+                <span id="micBoostVal">3.0x</span>
+              </label>
+              <input type="range" id="micBoostSlider" min="1.0" max="6.0" step="0.2" value="3.0" />
+            </div>
+            <div class="slider-group">
+              <label>
+                <span>Umbral de Picos (Susto)</span>
+                <span id="peakSensVal">Media (0.22)</span>
+              </label>
+              <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.22" />
+            </div>
+            <div class="slider-group">
+              <label>
+                <span>Facilidad para Bailar</span>
+                <span id="danceSensVal">1.0x</span>
+              </label>
+              <input type="range" id="danceSensSlider" min="0.7" max="1.6" step="0.05" value="1.0" />
+            </div>
+          </div>
+          <p class="tuning-tip" id="calibrationStatus">Tip: si la música asusta al gato, sube "Umbral de Picos" o usa "Modo Música". Si el mic se oye bajo, sube "Ganancia Micrófono".</p>
+        </section>
+
         <!-- Fuentes de sonido -->
         <section class="panel controls-panel">
-          <h2>Fuente de Audio</h2>
+          <div class="panel-head-row">
+            <h2>Fuente de Audio</h2>
+            <button id="btnDemoSequence" class="btn btn-small btn-secondary" title="Ejecuta la secuencia del diagrama: Silencio → Voz → Música → Aplauso">▶ Demo Diagrama</button>
+          </div>
 
           <div class="source-buttons">
             <button id="btnMic" class="btn btn-primary">
@@ -203,106 +332,6 @@
               <button class="btn-chip" data-sfx="clock" data-cat="flojera">🕰️ Reloj lento</button>
             </div>
           </div>
-        </section>
-
-        <!-- Visualizador de Energía y Picos -->
-        <section class="panel telemetry-panel">
-          <div class="panel-head-row">
-            <h2>Energía y Picos en Tiempo Real</h2>
-            <span class="peak-led" id="peakLed">PICO</span>
-          </div>
-
-          <div class="telemetry-stats">
-            <div class="stat-box">
-              <span class="stat-label">Energía (RMS)</span>
-              <strong class="stat-value" id="energyReadout">0%</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Pico Máximo</span>
-              <strong class="stat-value accent-peak" id="peakReadout">0%</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Picos/min</span>
-              <strong class="stat-value" id="peakCountReadout">0</strong>
-            </div>
-          </div>
-
-          <!-- Gráfica de Energía + Picos + Umbral -->
-          <div class="viz-block">
-            <div class="viz-caption">
-              <span>Historial de Energía y Detección de Picos</span>
-              <span class="legend">
-                <i class="dot dot-energy"></i>Energía
-                <i class="dot dot-thresh"></i>Umbral
-                <i class="dot dot-peak"></i>Pico
-              </span>
-            </div>
-            <canvas id="energyCanvas" width="420" height="125"></canvas>
-          </div>
-
-          <!-- Espectro de Frecuencias -->
-          <div class="viz-block">
-            <div class="viz-caption">
-              <span>Espectro (Graves · Medios · Agudos)</span>
-              <span id="dominantBand">Silencio</span>
-            </div>
-            <canvas id="spectrumCanvas" width="420" height="90"></canvas>
-          </div>
-
-          <!-- Bandas y Detección Musical -->
-          <div class="bands-row">
-            <div class="band-pill">Graves <strong id="bassVal">0%</strong></div>
-            <div class="band-pill">Medios <strong id="midVal">0%</strong></div>
-            <div class="band-pill">Agudos <strong id="highVal">0%</strong></div>
-          </div>
-          <div class="music-telemetry-row">
-            <span>Detección de Música (Ritmo + Tonalidad)</span>
-            <strong id="musicDetectVal">0%</strong>
-          </div>
-        </section>
-
-        <!-- Ajustes de Sensibilidad y Calibración -->
-        <section class="panel tuning-panel">
-          <div class="panel-head-row">
-            <h2>Calibración</h2>
-            <button id="btnCalibrateNoise" class="btn btn-small btn-ghost" title="Mide 1.8s de silencio para limpiar ruido de fondo del micrófono">🎚️ Calibrar Silencio</button>
-          </div>
-
-          <div class="preset-row">
-            <button class="btn-chip preset-btn" data-preset="mic">🎙️ Modo Micrófono</button>
-            <button class="btn-chip preset-btn" data-preset="music">🎵 Modo Música</button>
-            <button class="btn-chip preset-btn" data-preset="startle">⚡ Modo Sustos</button>
-          </div>
-
-          <div class="slider-group">
-            <label>
-              <span>Sensibilidad General</span>
-              <span id="gainVal">1.4x</span>
-            </label>
-            <input type="range" id="gainSlider" min="0.5" max="4.5" step="0.1" value="1.4" />
-          </div>
-          <div class="slider-group">
-            <label>
-              <span>Ganancia Micrófono</span>
-              <span id="micBoostVal">3.0x</span>
-            </label>
-            <input type="range" id="micBoostSlider" min="1.0" max="6.0" step="0.2" value="3.0" />
-          </div>
-          <div class="slider-group">
-            <label>
-              <span>Umbral de Picos (Susto/Sorpresa)</span>
-              <span id="peakSensVal">Media (0.22)</span>
-            </label>
-            <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.22" />
-          </div>
-          <div class="slider-group">
-            <label>
-              <span>Facilidad para Bailar (Música)</span>
-              <span id="danceSensVal">1.0x</span>
-            </label>
-            <input type="range" id="danceSensSlider" min="0.7" max="1.6" step="0.05" value="1.0" />
-          </div>
-          <p class="tuning-tip" id="calibrationStatus">Tip: si la música asusta al gato, sube "Umbral de Picos" o usa "Modo Música". Si el mic se oye bajo, sube "Ganancia Micrófono".</p>
         </section>
       </aside>
     </main>

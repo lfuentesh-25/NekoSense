@@ -145,7 +145,10 @@ class CatEmotionEngine {
         this.emotion = "susto";
         this.reason = `Pico fuerte (${Math.round(instantEnergy * 100)}%) -> ¡Susto!`;
         this.holdUntil = nowMs + 1650;
-      } else if (!inMusicGroove && (peakIntensity > 0.28 || (centroid > 0.48 && delta > 0.10))) {
+      } else if (
+        (!inMusicGroove && (peakIntensity > 0.28 || (centroid > 0.48 && delta > 0.10))) ||
+        (centroid >= 0.55 && delta >= 0.22 && peakIntensity >= 0.35 && tonality < 0.45)
+      ) {
         // Pico moderado o sonido brillante fuera de música -> SORPRESA
         this.startle = Math.min(1, Math.max(this.startle, 0.45 + peakIntensity * 0.3));
         this.arousal = Math.min(1, Math.max(this.arousal, 0.68));
@@ -165,7 +168,9 @@ class CatEmotionEngine {
     const isQuiet = energy < 0.055;
     const isSoftAmbient = energy >= 0.04 && energy < 0.17 && bass >= high * 0.8 && !isPeak && musicConfidence < 0.3;
     const isCuriousHigh = high > bass * 1.35 && high > mid * 1.1 && energy < 0.32 && musicConfidence < 0.35;
-    const isModerateMelodic = !isCuriousHigh && energy >= 0.20 && energy < 0.65 && mid > 0.16;
+    // Para distinguir voz hablada (atento/curiosidad) de melodía alegre sostenida:
+    const isModerateMelodic = !isCuriousHigh && energy >= 0.22 && energy < 0.65 && mid > 0.16 && (tonality >= 0.45 || rhythmScore >= 0.28);
+    const isSpeechLike = !isQuiet && !isSoftAmbient && energy < 0.45 && musicConfidence < 0.35 && (mid >= 0.08 || high >= 0.08);
     const isHarshLoud = energy >= 0.50 && bass > 0.42 && !isPeak && musicConfidence < 0.38 && rhythmScore < 0.38;
 
     if (!isQuiet) {
@@ -177,14 +182,14 @@ class CatEmotionEngine {
     this.annoyance = Math.max(0, this.annoyance - dt * 0.28);
 
     if (isQuiet) {
-      this.arousal = Math.max(0.05, this.arousal - dt * 0.22);
-      this.curiosity = Math.max(0, this.curiosity - dt * 0.25);
-      this.rhythmicEnergyAccum = Math.max(0, this.rhythmicEnergyAccum - dt * 0.22);
+      this.arousal = Math.max(0.05, this.arousal - dt * 0.24);
+      this.curiosity = Math.max(0, this.curiosity - dt * 0.30);
+      this.rhythmicEnergyAccum = Math.max(0, this.rhythmicEnergyAccum - dt * 0.24);
       this.softAmbientAccum = Math.max(0, this.softAmbientAccum - dt * 0.1);
 
       const silenceSec = (nowMs - this.lastSoundTime) / 1000;
-      if (silenceSec > 2.2) {
-        this.sleepiness = Math.min(1, this.sleepiness + dt * 0.14);
+      if (silenceSec > 1.5) {
+        this.sleepiness = Math.min(1, this.sleepiness + dt * 0.24);
       }
       // Recuperar ánimo neutro lentamente
       this.valence += (0.55 - this.valence) * dt * 0.25;
@@ -192,7 +197,7 @@ class CatEmotionEngine {
       // Lluvia / sonido suave constante -> relaja y da flojera
       this.softAmbientAccum = Math.min(1, this.softAmbientAccum + dt * 0.35);
       this.arousal = Math.max(0.1, this.arousal - dt * 0.15);
-      this.sleepiness = Math.min(1, this.sleepiness + dt * 0.19);
+      this.sleepiness = Math.min(1, this.sleepiness + dt * 0.22);
       this.valence = Math.min(0.75, this.valence + dt * 0.1);
     } else if (isHarshLoud) {
       // Ruido grave fuerte sostenido -> Alerta / fastidio felino
@@ -203,17 +208,17 @@ class CatEmotionEngine {
     } else {
       // Sonido moderado / música / voz
       this.softAmbientAccum = Math.max(0, this.softAmbientAccum - dt * 0.3);
-      this.sleepiness = Math.max(0, this.sleepiness - dt * 0.45);
+      this.sleepiness = Math.max(0, this.sleepiness - dt * 0.55);
       this.arousal += (Math.min(0.85, 0.25 + energy * 1.1) - this.arousal) * dt * 2.4;
 
       if (isModerateMelodic) {
         this.rhythmicEnergyAccum = Math.min(1, this.rhythmicEnergyAccum + dt * 0.32);
         this.valence = Math.min(1, this.valence + dt * 0.28);
       } else {
-        this.rhythmicEnergyAccum = Math.max(0, this.rhythmicEnergyAccum - dt * 0.2);
+        this.rhythmicEnergyAccum = Math.max(0, this.rhythmicEnergyAccum - dt * 0.22);
       }
-      if (isCuriousHigh || (high > bass * 1.15 && energy < 0.36)) {
-        this.curiosity = Math.min(1, this.curiosity + dt * 0.55);
+      if (isCuriousHigh || isSpeechLike || (high > bass * 1.15 && energy < 0.36)) {
+        this.curiosity = Math.min(1, this.curiosity + dt * 0.65);
       } else {
         this.curiosity = Math.max(0, this.curiosity - dt * 0.18);
       }

@@ -62,6 +62,8 @@ class AudioEngine {
     this.calibratingUntil = 0;
     this.calibrationSamples = [];
     this.onCalibrationDone = null;
+    this.lastAnalyzeMs = 0;
+    this.demoTimers = [];
 
     // Historial para gráfica (últimos ~150 frames)
     this.history = [];
@@ -738,7 +740,88 @@ class AudioEngine {
         osc.start(t);
         osc.stop(t + 0.36);
       });
+    } else if (type === "speech_sim") {
+      // Voz simulada moderada (banda media 180-550 Hz con pausas silábicas -> Curiosidad / Atento)
+      this.activeSfxUntil = performance.now() + 2400;
+      const syllables = [
+        { t: 0.0, d: 0.28, f: 210 },
+        { t: 0.34, d: 0.22, f: 260 },
+        { t: 0.70, d: 0.32, f: 230 },
+        { t: 1.15, d: 0.25, f: 290 },
+        { t: 1.52, d: 0.35, f: 220 },
+        { t: 1.98, d: 0.26, f: 245 }
+      ];
+      syllables.forEach((s) => {
+        const st = now + s.t;
+        const osc = ctx.createOscillator();
+        osc.type = "sawtooth";
+        osc.frequency.setValueAtTime(s.f, st);
+        osc.frequency.linearRampToValueAtTime(s.f * 1.12, st + s.d * 0.5);
+        osc.frequency.linearRampToValueAtTime(s.f * 0.92, st + s.d);
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.value = 650;
+        bp.Q.value = 1.4;
+
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.001, st);
+        g.gain.linearRampToValueAtTime(0.18, st + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, st + s.d);
+
+        osc.connect(bp);
+        bp.connect(g);
+        connectOut(g);
+        osc.start(st);
+        osc.stop(st + s.d + 0.02);
+      });
     }
+  }
+
+  /**
+   * Ejecuta la secuencia exacta del diagrama Audio Pet:
+   * Silence -> Speech -> Music -> Clap
+   */
+  playDemoSequence(onPhaseChange = null) {
+    this.stopDemoSequence();
+    this.stopMic();
+    this.stopFile(false);
+    this.ensureContext();
+    this.sourceMode = "sfx";
+
+    if (onPhaseChange) onPhaseChange("1/4 Silencio (Low energy → Dormido)");
+
+    this.demoTimers.push(
+      setTimeout(() => {
+        if (onPhaseChange) onPhaseChange("2/4 Voz / Speech (Medium energy → Atento)");
+        this.playTestSound("speech_sim");
+      }, 2400)
+    );
+
+    this.demoTimers.push(
+      setTimeout(() => {
+        if (onPhaseChange) onPhaseChange("3/4 Música (Beat detected → Baile)");
+        this.playTestSound("dance");
+      }, 5000)
+    );
+
+    this.demoTimers.push(
+      setTimeout(() => {
+        if (onPhaseChange) onPhaseChange("4/4 Aplauso / Clap (Peak → Sorpresa)");
+        this.playTestSound("clap");
+      }, 9400)
+    );
+
+    this.demoTimers.push(
+      setTimeout(() => {
+        if (onPhaseChange) onPhaseChange(null);
+      }, 11000)
+    );
+  }
+
+  stopDemoSequence() {
+    this.demoTimers.forEach((id) => clearTimeout(id));
+    this.demoTimers = [];
   }
 
   /**
@@ -965,10 +1048,22 @@ class AudioEngine {
       this.history.shift();
     }
 
+    const dtAnalyzeSec = this.lastAnalyzeMs ? Math.min(0.1, Math.max(0.005, (nowMs - this.lastAnalyzeMs) / 1000)) : 1 / 60;
+    this.lastAnalyzeMs = nowMs;
+    const frameSize = this.analyser.fftSize;
+    const sampleRate = this.ctx.sampleRate;
+    const hopSize = Math.max(128, Math.round(sampleRate * dtAnalyzeSec));
+
     return {
       active: instantEnergy > 0.025 || this.isPlayingFile || this.sourceMode === "mic",
       energy: Math.min(1, this.smoothedEnergy),
       instantEnergy: Math.min(1, instantEnergy),
+      rawEnergy: sumSq,
+      rawRms,
+      frameSize,
+      hopSize,
+      sampleRate,
+      waveform: this.timeData,
       samplePeak: Math.min(1, samplePeak * this.sensitivity),
       peakHold: Math.min(1, this.peakHold),
       dynamicThreshold: Math.min(1, dynamicThreshold),
@@ -1034,6 +1129,12 @@ class AudioEngine {
       active: false,
       energy: 0,
       instantEnergy: 0,
+      rawEnergy: 0,
+      rawRms: 0,
+      frameSize: 1024,
+      hopSize: 800,
+      sampleRate: 48000,
+      waveform: null,
       samplePeak: 0,
       peakHold: 0,
       dynamicThreshold: 0.2,

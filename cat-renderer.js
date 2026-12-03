@@ -250,7 +250,11 @@ class CatRenderer {
     if (e !== this.lastEmotion) {
       if (e === "baile") this.spawnParticle("♫", "#ff77e9", 72, -92);
       if (e === "susto") this.spawnParticle("¡!", "#ff4769", 78, -95);
-      if (e === "sorpresa") this.spawnParticle("!?", "#ffc857", 75, -90);
+      if (e === "sorpresa") {
+        this.spawnParticle("!?", "#ffc857", 75, -90);
+        this.spawnParticle("✨", "#ffe57f", -68, -78);
+        this.spawnParticle("✨", "#ffe57f", 68, -62);
+      }
       if (e === "curiosidad") this.spawnParticle("?", "#7c8cff", 75, -88);
       this.lastEmotion = e;
     }
@@ -792,20 +796,69 @@ class CatRenderer {
 }
 
 /**
- * Visualizador en tiempo real de Energía (RMS), Umbral Adaptativo, Picos y Espectro.
+ * Visualizador en tiempo real de Onda x[n], Energía (RMS), Umbral Adaptativo, Picos y Espectro.
  */
 class AudioVisualizer {
-  constructor(energyCanvas, spectrumCanvas) {
+  constructor(energyCanvas, spectrumCanvas, waveCanvas = null) {
     this.energyCanvas = energyCanvas;
     this.energyCtx = energyCanvas.getContext("2d");
     this.specCanvas = spectrumCanvas;
     this.specCtx = spectrumCanvas.getContext("2d");
+    this.waveCanvas = waveCanvas;
+    this.waveCtx = waveCanvas ? waveCanvas.getContext("2d") : null;
     this.barCaps = new Array(40).fill(0);
   }
 
   draw(metrics) {
+    this._drawWaveform(metrics);
     this._drawEnergyHistory(metrics);
     this._drawSpectrum(metrics);
+  }
+
+  _drawWaveform(metrics) {
+    if (!this.waveCtx || !this.waveCanvas) return;
+    const ctx = this.waveCtx;
+    const w = this.waveCanvas.width;
+    const h = this.waveCanvas.height;
+    const midY = h * 0.5;
+
+    ctx.clearRect(0, 0, w, h);
+
+    // Línea base 0 y guías ±0.5
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 1;
+    [0.25, 0.5, 0.75].forEach((r) => {
+      ctx.beginPath();
+      ctx.moveTo(0, h * r);
+      ctx.lineTo(w, h * r);
+      ctx.stroke();
+    });
+
+    const wf = metrics.waveform;
+    if (!wf || wf.length === 0) {
+      ctx.strokeStyle = "#4f8cff";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, midY);
+      ctx.lineTo(w, midY);
+      ctx.stroke();
+      return;
+    }
+
+    // Dibujar señal x[n] en el dominio del tiempo (muestreo uniforme para claridad a 60 FPS)
+    const samplesToPlot = Math.min(256, wf.length);
+    const step = Math.floor(wf.length / samplesToPlot);
+    ctx.strokeStyle = "#5aa9ff";
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    for (let i = 0; i < samplesToPlot; i++) {
+      const sample = Math.max(-1, Math.min(1, wf[i * step]));
+      const x = (i / (samplesToPlot - 1)) * w;
+      const y = midY - sample * (h * 0.44);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
 
   _drawEnergyHistory(metrics) {

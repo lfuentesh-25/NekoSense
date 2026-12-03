@@ -9,11 +9,12 @@
   const catState = new CatEmotionEngine();
 
   const catCanvas = document.getElementById("catCanvas");
+  const waveCanvas = document.getElementById("waveCanvas");
   const energyCanvas = document.getElementById("energyCanvas");
   const spectrumCanvas = document.getElementById("spectrumCanvas");
 
   const catRenderer = new CatRenderer(catCanvas);
-  const visualizer = new AudioVisualizer(energyCanvas, spectrumCanvas);
+  const visualizer = new AudioVisualizer(energyCanvas, spectrumCanvas, waveCanvas);
 
   // Elementos UI
   const btnMic = document.getElementById("btnMic");
@@ -41,6 +42,10 @@
   const sleepVal = document.getElementById("sleepVal");
 
   const peakLed = document.getElementById("peakLed");
+  const framingReadout = document.getElementById("framingReadout");
+  const rawEnergyReadout = document.getElementById("rawEnergyReadout");
+  const rawRmsReadout = document.getElementById("rawRmsReadout");
+  const sampleRateReadout = document.getElementById("sampleRateReadout");
   const energyReadout = document.getElementById("energyReadout");
   const peakReadout = document.getElementById("peakReadout");
   const peakCountReadout = document.getElementById("peakCountReadout");
@@ -49,6 +54,7 @@
   const midVal = document.getElementById("midVal");
   const highVal = document.getElementById("highVal");
   const musicDetectVal = document.getElementById("musicDetectVal");
+  const btnDemoSequence = document.getElementById("btnDemoSequence");
 
   const gainSlider = document.getElementById("gainSlider");
   const gainVal = document.getElementById("gainVal");
@@ -201,6 +207,24 @@
           const btnCat = btn.getAttribute("data-cat");
           btn.classList.toggle("hidden", cat !== "all" && btnCat !== cat);
         });
+      });
+    });
+  }
+
+  // --- Demo Secuencia del Diagrama (Silencio → Voz → Música → Aplauso) ---
+  if (btnDemoSequence) {
+    btnDemoSequence.addEventListener("click", () => {
+      updateMicButton(false);
+      btnDemoSequence.disabled = true;
+      btnDemoSequence.textContent = "⏳ Demo...";
+      audio.playDemoSequence((phaseText) => {
+        if (phaseText) {
+          sourceTag.textContent = `Demo: ${phaseText}`;
+        } else {
+          btnDemoSequence.disabled = false;
+          btnDemoSequence.textContent = "▶ Demo Diagrama";
+          sourceTag.textContent = "Demo completada";
+        }
       });
     });
   }
@@ -576,6 +600,11 @@
     startleVal.textContent = toPct(state.startle);
     valenceVal.textContent = toPct(state.valence);
     sleepVal.textContent = toPct(state.sleepiness);
+
+    framingReadout.textContent = `${metrics.frameSize} / ${metrics.hopSize}`;
+    rawEnergyReadout.textContent = metrics.rawEnergy.toFixed(3);
+    rawRmsReadout.textContent = metrics.rawRms.toFixed(4);
+    sampleRateReadout.textContent = `${(metrics.sampleRate / 1000).toFixed(1)} kHz`;
 
     energyReadout.textContent = toPct(metrics.energy);
     peakReadout.textContent = toPct(metrics.peakHold);
