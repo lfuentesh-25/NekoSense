@@ -60,6 +60,7 @@ class CatEmotionEngine {
     this.petBoostUntil = 0;
     this.danceEvidence = 0;
     this.dancePhase = 0;
+    this.danceSensitivity = 1.0;
   }
 
   pet() {
@@ -90,6 +91,8 @@ class CatEmotionEngine {
       instantEnergy,
       isPeak,
       peakIntensity,
+      delta = 0,
+      fileIsMusic = false,
       suppressStartle = false,
       bass,
       mid,
@@ -107,7 +110,7 @@ class CatEmotionEngine {
     // Pulso de ritmo visual para animar rebotes al compás
     this.recentBeatPulse = Math.max(0, this.recentBeatPulse - dt * 3.8);
     if (isPeak || isBeat) {
-      this.recentBeatPulse = Math.min(1, Math.max(this.recentBeatPulse, isBeat ? 0.82 : 0.4 + peakIntensity * 0.6));
+      this.recentBeatPulse = Math.min(1, Math.max(this.recentBeatPulse, isBeat ? 0.85 : 0.4 + peakIntensity * 0.6));
     }
 
     // 1. Reacción a Picos Súbitos (protegida al iniciar archivo y durante música)
@@ -115,21 +118,25 @@ class CatEmotionEngine {
       (aiContext?.bank?.emotion === "baile" && aiContext?.bank?.confidence >= 0.45) ||
       (aiContext?.yamnet?.musicScore >= 0.22);
     const inMusicGroove =
-      this.danceEvidence > 0.40 || musicConfidence > 0.40 || rhythmScore > 0.42 || aiSuggestsMusic;
+      this.danceEvidence > 0.34 ||
+      musicConfidence > 0.34 ||
+      rhythmScore > 0.36 ||
+      fileIsMusic ||
+      aiSuggestsMusic;
 
     if (isPeak && !suppressStartle) {
       this.lastSoundTime = nowMs;
 
       const isLoudStartle = inMusicGroove
-        ? (peakIntensity > 0.80 && instantEnergy > 0.86)
+        ? (peakIntensity > 0.86 && delta > 0.30)
         : (
-            peakIntensity > 0.55 ||
-            instantEnergy > 0.62 ||
-            (instantEnergy > 0.44 && this.sleepiness > 0.55)
+            (peakIntensity > 0.58 && delta > 0.14) ||
+            peakIntensity > 0.72 ||
+            (instantEnergy > 0.48 && delta > 0.18 && this.sleepiness > 0.55)
           );
 
       if (isLoudStartle) {
-        // Pico fuerte o estando dormido -> SUSTO
+        // Pico fuerte y repentino o estando dormido -> SUSTO
         this.startle = Math.min(1, this.startle + 0.55 + peakIntensity * 0.45);
         this.arousal = Math.min(1, Math.max(this.arousal, 0.9));
         this.valence = Math.max(0.08, this.valence - 0.35);
@@ -138,7 +145,7 @@ class CatEmotionEngine {
         this.emotion = "susto";
         this.reason = `Pico fuerte (${Math.round(instantEnergy * 100)}%) -> ¡Susto!`;
         this.holdUntil = nowMs + 1650;
-      } else if (!inMusicGroove && (peakIntensity > 0.25 || centroid > 0.45)) {
+      } else if (!inMusicGroove && (peakIntensity > 0.28 || (centroid > 0.48 && delta > 0.10))) {
         // Pico moderado o sonido brillante fuera de música -> SORPRESA
         this.startle = Math.min(1, Math.max(this.startle, 0.45 + peakIntensity * 0.3));
         this.arousal = Math.min(1, Math.max(this.arousal, 0.68));
@@ -221,7 +228,10 @@ class CatEmotionEngine {
     const yamnetSpeech =
       yamnetPred?.categories?.find((c) => c.name.toLowerCase().includes("speech"))?.score || 0;
 
-    let rawMusicEvidence = musicConfidence;
+    let rawMusicEvidence = musicConfidence * this.danceSensitivity;
+    if (fileIsMusic && tonality > 0.32 && energy > 0.10) {
+      rawMusicEvidence = Math.max(rawMusicEvidence, Math.min(1, (tonality * 0.65 + rhythmScore * 0.35 + 0.14) * this.danceSensitivity));
+    }
     if (yamnetPred) {
       if (yamnetMusic >= 0.22) {
         rawMusicEvidence = Math.max(rawMusicEvidence, Math.min(1, yamnetMusic * 1.25 + tonality * 0.25));
@@ -230,15 +240,15 @@ class CatEmotionEngine {
         rawMusicEvidence *= 0.25;
       }
     }
-    if (bankPred && bankPred.emotion === "baile" && bankPred.confidence >= 0.50) {
+    if (bankPred && bankPred.emotion === "baile" && bankPred.confidence >= 0.46) {
       rawMusicEvidence = Math.max(rawMusicEvidence, bankPred.confidence);
     }
 
     if (isQuiet || this.annoyance > 0.48) {
       this.danceEvidence = Math.max(0, this.danceEvidence - dt * 0.9);
     } else {
-      const rate = rawMusicEvidence > this.danceEvidence ? dt * 1.35 : dt * 0.55;
-      this.danceEvidence = this.danceEvidence * (1 - rate) + rawMusicEvidence * rate;
+      const rate = rawMusicEvidence > this.danceEvidence ? dt * 1.5 : dt * 0.55;
+      this.danceEvidence = Math.min(1, this.danceEvidence * (1 - rate) + rawMusicEvidence * rate);
     }
 
     // Avanzar fase de baile al ritmo real (BPM detectado o ~118 BPM por defecto)
@@ -247,8 +257,8 @@ class CatEmotionEngine {
 
     const wantsDance =
       this.emotion === "baile"
-        ? (this.danceEvidence >= 0.34 && energy > 0.06 && this.startle < 0.45)
-        : (this.danceEvidence >= 0.54 && energy > 0.10 && this.startle < 0.35 && this.annoyance < 0.42);
+        ? (this.danceEvidence >= 0.30 && energy > 0.06 && this.startle < 0.45)
+        : (this.danceEvidence >= 0.48 && energy > 0.08 && this.startle < 0.35 && this.annoyance < 0.42);
 
     if (nowMs < this.petBoostUntil && this.startle < 0.35) {
       this.emotion = "alegria";

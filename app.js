@@ -52,8 +52,14 @@
 
   const gainSlider = document.getElementById("gainSlider");
   const gainVal = document.getElementById("gainVal");
+  const micBoostSlider = document.getElementById("micBoostSlider");
+  const micBoostVal = document.getElementById("micBoostVal");
   const peakSensSlider = document.getElementById("peakSensSlider");
   const peakSensVal = document.getElementById("peakSensVal");
+  const danceSensSlider = document.getElementById("danceSensSlider");
+  const danceSensVal = document.getElementById("danceSensVal");
+  const btnCalibrateNoise = document.getElementById("btnCalibrateNoise");
+  const calibrationStatus = document.getElementById("calibrationStatus");
 
   // Elementos IA YAMNet + Entrenador por Carpetas
   const aiModeChip = document.getElementById("aiModeChip");
@@ -210,19 +216,95 @@
     });
   });
 
-  // --- Sliders de calibración ---
+  // --- Sliders y Perfiles de Calibración ---
+  function applyCalibrationValues({ gain, micBoost, peak, dance, note }) {
+    if (gain !== undefined) {
+      audio.sensitivity = gain;
+      gainSlider.value = String(gain);
+      gainVal.textContent = `${gain.toFixed(1)}x`;
+    }
+    if (micBoost !== undefined) {
+      audio.setMicBoost(micBoost);
+      micBoostSlider.value = String(micBoost);
+      micBoostVal.textContent = `${micBoost.toFixed(1)}x`;
+    }
+    if (peak !== undefined) {
+      audio.peakSensitivity = peak;
+      peakSensSlider.value = String(peak);
+      const label = peak <= 0.14 ? "Muy sensible" : peak <= 0.25 ? "Media" : "Alta (anti-susto)";
+      peakSensVal.textContent = `${label} (${peak.toFixed(2)})`;
+    }
+    if (dance !== undefined) {
+      catState.danceSensitivity = dance;
+      danceSensSlider.value = String(dance);
+      danceSensVal.textContent = `${dance.toFixed(2)}x`;
+    }
+    if (note) {
+      calibrationStatus.textContent = note;
+    }
+  }
+
   gainSlider.addEventListener("input", () => {
     const v = parseFloat(gainSlider.value);
-    audio.sensitivity = v;
-    gainVal.textContent = `${v.toFixed(1)}x`;
+    applyCalibrationValues({ gain: v });
+  });
+
+  micBoostSlider.addEventListener("input", () => {
+    const v = parseFloat(micBoostSlider.value);
+    applyCalibrationValues({ micBoost: v });
   });
 
   peakSensSlider.addEventListener("input", () => {
     const v = parseFloat(peakSensSlider.value);
-    audio.peakSensitivity = v;
-    if (v <= 0.14) peakSensVal.textContent = "Muy alta";
-    else if (v <= 0.24) peakSensVal.textContent = "Media";
-    else peakSensVal.textContent = "Baja";
+    applyCalibrationValues({ peak: v });
+  });
+
+  danceSensSlider.addEventListener("input", () => {
+    const v = parseFloat(danceSensSlider.value);
+    applyCalibrationValues({ dance: v });
+  });
+
+  document.querySelectorAll("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = btn.getAttribute("data-preset");
+      if (p === "mic") {
+        applyCalibrationValues({
+          gain: 2.4,
+          micBoost: 4.0,
+          peak: 0.22,
+          dance: 1.15,
+          note: "Perfil Micrófono activo: mayor ganancia para voz y música ambiente."
+        });
+      } else if (p === "music") {
+        applyCalibrationValues({
+          gain: 1.2,
+          peak: 0.34,
+          dance: 1.25,
+          note: "Perfil Música activo: umbral alto anti-susto y baile más fluido."
+        });
+      } else if (p === "startle") {
+        applyCalibrationValues({
+          gain: 2.0,
+          micBoost: 3.4,
+          peak: 0.12,
+          dance: 0.90,
+          note: "Perfil Sustos activo: reacciona rápido a palmadas y golpes."
+        });
+      }
+    });
+  });
+
+  btnCalibrateNoise.addEventListener("click", () => {
+    if (audio.sourceMode !== "mic") {
+      calibrationStatus.textContent = "Activa primero el Micrófono en vivo para calibrar el ruido de fondo.";
+      return;
+    }
+    btnCalibrateNoise.disabled = true;
+    calibrationStatus.textContent = "Mantén silencio 1.8 segundos... midiendo ruido ambiente.";
+    audio.startNoiseCalibration(1800, (floor) => {
+      btnCalibrateNoise.disabled = false;
+      calibrationStatus.textContent = `Silencio calibrado (piso filtrado: ${(floor * 100).toFixed(1)}%). Ya puedes hablar o poner música.`;
+    });
   });
 
   // --- Interacción directa con el gato (acariciar / tocar) ---

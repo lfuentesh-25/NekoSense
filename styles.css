@@ -731,3 +731,23 @@ body {
 .external-banks a:hover {
   color: #fff;
 }
+
+.preset-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.preset-btn {
+  text-align: center;
+  font-size: 0.74rem;
+  padding: 6px 6px;
+}
+
+.tuning-tip {
+  margin-top: 8px;
+  font-size: 0.74rem;
+  color: var(--muted);
+  line-height: 1.35;
+}

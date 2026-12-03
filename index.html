@@ -261,23 +261,48 @@
           </div>
         </section>
 
-        <!-- Ajustes de Sensibilidad -->
+        <!-- Ajustes de Sensibilidad y Calibración -->
         <section class="panel tuning-panel">
-          <h2>Calibración</h2>
+          <div class="panel-head-row">
+            <h2>Calibración</h2>
+            <button id="btnCalibrateNoise" class="btn btn-small btn-ghost" title="Mide 1.8s de silencio para limpiar ruido de fondo del micrófono">🎚️ Calibrar Silencio</button>
+          </div>
+
+          <div class="preset-row">
+            <button class="btn-chip preset-btn" data-preset="mic">🎙️ Modo Micrófono</button>
+            <button class="btn-chip preset-btn" data-preset="music">🎵 Modo Música</button>
+            <button class="btn-chip preset-btn" data-preset="startle">⚡ Modo Sustos</button>
+          </div>
+
           <div class="slider-group">
             <label>
-              <span>Sensibilidad / Ganancia</span>
+              <span>Sensibilidad General</span>
               <span id="gainVal">1.4x</span>
             </label>
-            <input type="range" id="gainSlider" min="0.5" max="4.0" step="0.1" value="1.4" />
+            <input type="range" id="gainSlider" min="0.5" max="4.5" step="0.1" value="1.4" />
+          </div>
+          <div class="slider-group">
+            <label>
+              <span>Ganancia Micrófono</span>
+              <span id="micBoostVal">3.0x</span>
+            </label>
+            <input type="range" id="micBoostSlider" min="1.0" max="6.0" step="0.2" value="3.0" />
           </div>
           <div class="slider-group">
             <label>
               <span>Umbral de Picos (Susto/Sorpresa)</span>
-              <span id="peakSensVal">Media</span>
+              <span id="peakSensVal">Media (0.22)</span>
             </label>
-            <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.20" />
+            <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.22" />
           </div>
+          <div class="slider-group">
+            <label>
+              <span>Facilidad para Bailar (Música)</span>
+              <span id="danceSensVal">1.0x</span>
+            </label>
+            <input type="range" id="danceSensSlider" min="0.7" max="1.6" step="0.05" value="1.0" />
+          </div>
+          <p class="tuning-tip" id="calibrationStatus">Tip: si la música asusta al gato, sube "Umbral de Picos" o usa "Modo Música". Si el mic se oye bajo, sube "Ganancia Micrófono".</p>
         </section>
       </aside>
     </main>

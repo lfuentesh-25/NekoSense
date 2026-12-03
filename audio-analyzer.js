@@ -52,9 +52,16 @@ class AudioEngine {
     this.musicConfidence = 0;
     this.estimatedBpm = 0;
 
-    // Normalización automática para archivos cargados (evita picos saturados al pulsar Play)
+    // Normalización automática para archivos cargados y preamplificación de micrófono
     this.fileNormGain = 1.0;
     this.fileWarmupUntil = 0;
+    this.fileIsMusic = false;
+    this.micPreGainNode = null;
+    this.micBoost = 3.0;
+    this.noiseFloor = 0.0;
+    this.calibratingUntil = 0;
+    this.calibrationSamples = [];
+    this.onCalibrationDone = null;
 
     // Historial para gráfica (últimos ~150 frames)
     this.history = [];
@@ -71,6 +78,8 @@ class AudioEngine {
       this.analyser = this.ctx.createAnalyser();
       this.analyser.fftSize = 1024;
       this.analyser.smoothingTimeConstant = 0.68;
+      this.analyser.minDecibels = -85;
+      this.analyser.maxDecibels = -18;
 
       this.outputGain = this.ctx.createGain();
       this.outputGain.gain.value = 0.85;
@@ -113,19 +122,29 @@ class AudioEngine {
 
     this.micStream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: true,
+        echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false
+        autoGainControl: true
       }
     });
 
     this.micSource = this.ctx.createMediaStreamSource(this.micStream);
+    this.micPreGainNode = this.ctx.createGain();
+    this.micPreGainNode.gain.value = this.micBoost;
     // El micrófono solo va al analizador (no a los altavoces) para evitar acople
-    this.micSource.connect(this.analyser);
+    this.micSource.connect(this.micPreGainNode);
+    this.micPreGainNode.connect(this.analyser);
     this.sourceMode = "mic";
+    this.slowAvgEnergy = 0.05;
+    this.beatTimes = [];
+    this.musicConfidence = 0;
   }
 
   stopMic() {
+    if (this.micPreGainNode) {
+      this.micPreGainNode.disconnect();
+      this.micPreGainNode = null;
+    }
     if (this.micSource) {
       this.micSource.disconnect();
       this.micSource = null;
@@ -137,6 +156,19 @@ class AudioEngine {
     if (this.sourceMode === "mic") {
       this.sourceMode = "none";
     }
+  }
+
+  setMicBoost(val) {
+    this.micBoost = Math.max(1.0, Math.min(8.0, val));
+    if (this.micPreGainNode && this.ctx) {
+      this.micPreGainNode.gain.setValueAtTime(this.micBoost, this.ctx.currentTime);
+    }
+  }
+
+  startNoiseCalibration(durationMs = 1800, onDone = null) {
+    this.calibrationSamples = [];
+    this.calibratingUntil = performance.now() + durationMs;
+    this.onCalibrationDone = onDone;
   }
 
   async loadAudioFile(file) {
@@ -161,7 +193,23 @@ class AudioEngine {
       count++;
     }
     const fileRms = count > 0 ? Math.sqrt(sumSq / count) : 0.15;
-    this.fileNormGain = fileRms > 0.015 ? Math.min(1.4, Math.max(0.24, 0.13 / fileRms)) : 1.0;
+    this.fileNormGain = fileRms > 0.015 ? Math.min(1.4, Math.max(0.20, 0.11 / fileRms)) : 1.0;
+
+    // Pre-evaluar si el archivo completo tiene perfil musical sostenido (duración > 6s y energía continua)
+    let activeWindows = 0;
+    const winCount = 8;
+    const winSize = Math.max(1, Math.floor(ch0.length / winCount));
+    for (let w = 0; w < winCount; w++) {
+      const start = w * winSize;
+      const sampleEnd = Math.min(ch0.length, start + Math.min(winSize, 4096));
+      let wSq = 0;
+      for (let i = start; i < sampleEnd; i += 4) {
+        wSq += ch0[i] * ch0[i];
+      }
+      const wRms = Math.sqrt(wSq / Math.max(1, (sampleEnd - start) / 4));
+      if (wRms > fileRms * 0.35) activeWindows++;
+    }
+    this.fileIsMusic = this.audioBuffer.duration >= 6.0 && activeWindows >= 6;
 
     return this.audioBuffer.duration;
   }
@@ -201,9 +249,10 @@ class AudioEngine {
     this.fileOffset = clampedOffset;
     this.isPlayingFile = true;
     this.sourceMode = "file";
-    this.fileWarmupUntil = performance.now() + 850;
+    this.fileWarmupUntil = performance.now() + 1250;
     this.prevInstantEnergy = 0;
     this.peakHold = 0;
+    this.beatTimes = [];
     source.start(0, clampedOffset);
   }
 
@@ -717,8 +766,29 @@ class AudioEngine {
       if (absV > samplePeak) samplePeak = absV;
     }
     const rawRms = Math.sqrt(sumSq / this.timeData.length);
-    const sourceNorm = this.sourceMode === "file" ? this.fileNormGain : 1.0;
-    const rawScaled = rawRms * this.sensitivity * 2.1 * sourceNorm;
+
+    // Calibración de ruido ambiente (cuando el usuario la solicita)
+    if (this.calibratingUntil > 0) {
+      if (nowMs <= this.calibratingUntil) {
+        this.calibrationSamples.push(rawRms);
+      } else {
+        this.calibratingUntil = 0;
+        if (this.calibrationSamples.length > 0) {
+          const avgNoise =
+            this.calibrationSamples.reduce((a, b) => a + b, 0) / this.calibrationSamples.length;
+          this.noiseFloor = Math.min(0.12, avgNoise * 1.15);
+          if (typeof this.onCalibrationDone === "function") {
+            this.onCalibrationDone(this.noiseFloor);
+          }
+        }
+      }
+    }
+
+    const effectiveRms =
+      this.sourceMode === "mic" ? Math.max(0, rawRms - this.noiseFloor) : rawRms;
+    const sourceNorm =
+      this.sourceMode === "file" ? this.fileNormGain : this.sourceMode === "mic" ? 1.75 : 1.0;
+    const rawScaled = effectiveRms * this.sensitivity * 2.1 * sourceNorm;
     // Compresión suave (soft-knee) para que música fuerte no sature en 100%
     const instantEnergy = Math.min(1.05, rawScaled / (1 + rawScaled * 0.35));
 
@@ -832,49 +902,49 @@ class AudioEngine {
 
     // Detección de pulsos rítmicos (beats) por flujo espectral
     const normFlux = musicalFlux / Math.max(1, flatBins * 0.25);
-    this.fluxAvg = this.fluxAvg * 0.88 + normFlux * 0.12;
+    this.fluxAvg = this.fluxAvg * 0.86 + normFlux * 0.14;
     let isBeat = false;
     if (
-      instantEnergy > 0.09 &&
-      normFlux > Math.max(0.055, this.fluxAvg * 1.42) &&
-      nowMs - this.lastBeatTime > 260
+      instantEnergy > 0.075 &&
+      normFlux > Math.max(0.028, this.fluxAvg * 1.28) &&
+      nowMs - this.lastBeatTime > 250
     ) {
       isBeat = true;
       this.lastBeatTime = nowMs;
       this.beatTimes.push(nowMs);
     }
-    while (this.beatTimes.length > 0 && nowMs - this.beatTimes[0] > 5500) {
+    while (this.beatTimes.length > 0 && nowMs - this.beatTimes[0] > 6000) {
       this.beatTimes.shift();
     }
 
     // Calcular regularidad de intervalos entre beats (IOI) y BPM
     let rhythmScore = 0;
     let bpm = 0;
-    if (this.beatTimes.length >= 4) {
+    if (this.beatTimes.length >= 3) {
       const intervals = [];
       for (let i = 1; i < this.beatTimes.length; i++) {
         const ioi = (this.beatTimes[i] - this.beatTimes[i - 1]) / 1000;
-        if (ioi >= 0.26 && ioi <= 1.15) {
+        if (ioi >= 0.25 && ioi <= 1.20) {
           intervals.push(ioi);
         }
       }
-      if (intervals.length >= 3) {
+      if (intervals.length >= 2) {
         const meanIoi = intervals.reduce((a, b) => a + b, 0) / intervals.length;
         const variance =
           intervals.reduce((a, b) => a + (b - meanIoi) * (b - meanIoi), 0) / intervals.length;
         const cv = Math.sqrt(variance) / (meanIoi || 1); // Coeficiente de variación
-        if (cv < 0.34) {
-          rhythmScore = Math.max(0, Math.min(1, 1 - cv / 0.34));
+        if (cv < 0.38) {
+          rhythmScore = Math.max(0, Math.min(1, 1 - cv / 0.38));
           bpm = Math.round(60 / meanIoi);
         }
       }
     }
 
     // Confianza combinada de música: exige tonalidad armónica + ritmo estable (evita ruido/voz/sirenas)
-    const balancedSpectrum = mid > 0.08 && (bass > 0.07 || high > 0.06);
+    const balancedSpectrum = mid > 0.06 && (bass > 0.05 || high > 0.05);
     const instantMusicScore =
-      instantEnergy > 0.10 && spectralFlatness < 0.48 && balancedSpectrum
-        ? Math.min(1, rhythmScore * 0.58 + tonality * 0.42)
+      instantEnergy > 0.08 && spectralFlatness < 0.50 && balancedSpectrum
+        ? Math.min(1, rhythmScore * 0.55 + tonality * 0.45)
         : 0;
 
     const musicAlpha = instantMusicScore > this.musicConfidence ? 0.12 : 0.05;
@@ -904,6 +974,8 @@ class AudioEngine {
       dynamicThreshold: Math.min(1, dynamicThreshold),
       isPeak,
       peakIntensity,
+      delta,
+      fileIsMusic: this.sourceMode === "file" && this.fileIsMusic,
       suppressStartle: inFileWarmup,
       peaksPerMinute: this.peakTimestamps.length,
       bass,
@@ -967,6 +1039,8 @@ class AudioEngine {
       dynamicThreshold: 0.2,
       isPeak: false,
       peakIntensity: 0,
+      delta: 0,
+      fileIsMusic: false,
       suppressStartle: false,
       peaksPerMinute: 0,
       bass: 0,

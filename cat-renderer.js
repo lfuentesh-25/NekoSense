@@ -121,23 +121,23 @@ class CatRenderer {
     const dp = catState.dancePhase || 0;
 
     if (e === "baile") {
-      // ¡Baile al ritmo de la música! Balanceo lateral + rebote + patitas alternadas
+      // ¡Baile expresivo al ritmo de la música! Balanceo amplio + salto al beat + patitas alternadas
       const sway = Math.sin(dp);
       const bounce = Math.abs(Math.sin(dp));
-      target.danceSwayX = sway * 24;
-      target.danceLean = sway * 0.13;
-      target.bodyY = -bounce * 18 - beat * 8;
-      target.headY = -bounce * 10 - beat * 5;
-      target.headTilt = sway * 0.22;
-      target.earPin = -0.08 + bounce * 0.08;
-      target.eyeOpen = 0.98;
-      target.pupilSize = 0.78;
-      target.happyEyes = bounce > 0.65 ? 0.92 : 0.35;
-      target.tailWagSpeed = 6.5 + (catState.bpm ? catState.bpm / 45 : 2);
-      target.tailHeight = 0.95;
-      target.blush = 0.72;
-      target.leftPawLift = Math.max(0, sway) * 34 + beat * 8;
-      target.rightPawLift = Math.max(0, -sway) * 34 + beat * 8;
+      target.danceSwayX = sway * 34;
+      target.danceLean = sway * 0.18;
+      target.bodyY = -bounce * 24 - beat * 12;
+      target.headY = -bounce * 12 - beat * 6;
+      target.headTilt = sway * 0.25;
+      target.earPin = -0.10 + bounce * 0.10;
+      target.eyeOpen = 1.02;
+      target.pupilSize = 0.80;
+      target.happyEyes = bounce > 0.72 ? 0.92 : 0.25;
+      target.tailWagSpeed = 7.5 + (catState.bpm ? catState.bpm / 40 : 2.5);
+      target.tailHeight = 0.98;
+      target.blush = 0.78;
+      target.leftPawLift = Math.max(0, sway) * 48 + beat * 10;
+      target.rightPawLift = Math.max(0, -sway) * 48 + beat * 10;
     } else if (e === "susto") {
       target.bodyY = -36 - catState.startle * 18;
       target.headY = -12;
@@ -213,8 +213,13 @@ class CatRenderer {
       target.tailHeight = 0.38;
     }
 
-    // Reacción instantánea de orejas al sonido agudo (radar felino)
-    const earTwitch = audioMetrics.high > 0.2 ? Math.sin(nowMs * 0.03) * 0.14 : 0;
+    // Reacción instantánea de orejas al sonido agudo o rebote al bailar
+    const earTwitch =
+      e === "baile"
+        ? Math.sin((catState.dancePhase || 0) * 2) * 0.20
+        : audioMetrics.high > 0.2
+          ? Math.sin(nowMs * 0.03) * 0.14
+          : 0;
 
     // Interpolación suave
     const speed = e === "susto" || e === "sorpresa" ? dt * 16 : dt * 7;
@@ -321,6 +326,31 @@ class CatRenderer {
       const ringR = 138 + audioMetrics.energy * 65 + catState.beatPulse * 24;
       ctx.ellipse(cx, h * 0.62, ringR * 1.15, ringR * 0.72, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Luces disco / pista musical cuando el gato está bailando
+    if (catState.emotion === "baile") {
+      ctx.save();
+      const dp = catState.dancePhase || 0;
+      const beam1X = cx + Math.sin(dp * 0.7) * 140;
+      const beam2X = cx + Math.cos(dp * 0.9) * 140;
+      [
+        { bx: beam1X, col: "rgba(255, 110, 224, 0.16)" },
+        { bx: beam2X, col: "rgba(77, 226, 197, 0.16)" }
+      ].forEach(({ bx, col }) => {
+        const bGrad = ctx.createLinearGradient(bx, 0, cx, h * 0.82);
+        bGrad.addColorStop(0, col);
+        bGrad.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = bGrad;
+        ctx.beginPath();
+        ctx.moveTo(bx - 22, 0);
+        ctx.lineTo(bx + 22, 0);
+        ctx.lineTo(cx + 95, h * 0.80);
+        ctx.lineTo(cx - 95, h * 0.80);
+        ctx.closePath();
+        ctx.fill();
+      });
       ctx.restore();
     }
 
@@ -460,6 +490,17 @@ class CatRenderer {
       ctx.strokeStyle = "rgba(180, 110, 50, 0.28)";
       ctx.lineWidth = 1.5;
       ctx.stroke();
+
+      // Huellitas rosadas visibles cuando levanta la patita bailando
+      if (lift > 10) {
+        ctx.fillStyle = "#ff9db5";
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 5.5, 4.2, 0, 0, Math.PI * 2);
+        ctx.arc(-5.5, -4, 2.2, 0, Math.PI * 2);
+        ctx.arc(0, -5.5, 2.2, 0, Math.PI * 2);
+        ctx.arc(5.5, -4, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     });
     ctx.restore();
@@ -673,6 +714,28 @@ class CatRenderer {
       ctx.moveTo(2, 17);
       ctx.lineTo(5, 24);
       ctx.lineTo(8, 17);
+      ctx.fill();
+    } else if (emotion === "baile") {
+      // Sonrisa feliz cantando al ritmo ':D'
+      ctx.beginPath();
+      ctx.moveTo(0, 16);
+      ctx.lineTo(0, 20);
+      ctx.moveTo(-11, 21);
+      ctx.quadraticCurveTo(-5, 25, 0, 20);
+      ctx.quadraticCurveTo(5, 25, 11, 21);
+      ctx.stroke();
+
+      ctx.fillStyle = "#b83b5e";
+      ctx.beginPath();
+      ctx.arc(0, 23, 8.5, 0, Math.PI, false);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Lengüita rosada
+      ctx.fillStyle = "#ff8fa3";
+      ctx.beginPath();
+      ctx.ellipse(0, 28, 4.5, 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
     } else if (emotion === "sorpresa" || isYawning) {
       ctx.fillStyle = "#8f3246";
