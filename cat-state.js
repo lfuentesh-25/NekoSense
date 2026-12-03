@@ -253,6 +253,17 @@ class CatEmotionEngine {
       rawMusicEvidence = Math.max(rawMusicEvidence, bankPred.confidence);
     }
 
+    // Doble seguro anti-ruido ambiente (micrófonos de celular muy sensibles):
+    // sin ritmo periódico ni confirmación IA/archivo musical, limitar la evidencia por debajo del umbral de baile
+    const hasConfirmedRhythmOrAi =
+      rhythmScore >= 0.25 ||
+      yamnetMusic >= 0.20 ||
+      fileIsMusic ||
+      (bankPred && bankPred.emotion === "baile" && bankPred.confidence >= 0.46);
+    if (!hasConfirmedRhythmOrAi) {
+      rawMusicEvidence = Math.min(0.28, rawMusicEvidence);
+    }
+
     if (isQuiet || this.annoyance > 0.48) {
       this.danceEvidence = Math.max(0, this.danceEvidence - dt * 0.9);
     } else {

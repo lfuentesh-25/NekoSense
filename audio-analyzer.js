@@ -71,6 +71,8 @@ class AudioEngine {
     this.micBoost = 3.0;
     this.micAgcGain = 1.6;
     this.micActiveRms = 0.08;
+    this.micAmbientFloor = 0.012;
+    this.envModulationCV = 0;
     this.noiseFloor = 0.0;
     this.calibratingUntil = 0;
     this.calibrationSamples = [];
@@ -152,8 +154,10 @@ class AudioEngine {
     this.micPreGainNode.connect(this.analyser);
     this.sourceMode = "mic";
     this.slowAvgEnergy = 0.08;
-    this.micAgcGain = 1.5;
-    this.micActiveRms = 0.08;
+    this.micAgcGain = 1.2;
+    this.micActiveRms = 0.09;
+    this.micAmbientFloor = 0.012;
+    this.envModulationCV = 0;
     this.beatTimes = [];
     this.envHistory = [];
     this.tonalityHistory = [];
@@ -930,17 +934,30 @@ class AudioEngine {
       }
     }
 
-    const effectiveRms =
-      this.sourceMode === "mic" ? Math.max(0, rawRms - this.noiseFloor) : rawRms;
-
-    // AGC adaptativo en tiempo real (para micrófono y para archivos cuando Auto-Nivel está activo)
+    // Piso automático de ruido ambiente para micrófonos sensibles (como celulares):
+    // sigue lentamente la base estacionaria de la habitación para que el silencio/ruido de fondo no dispare baile
     if (this.sourceMode === "mic") {
-      if (effectiveRms > 0.005) {
+      if (rawRms < this.micAmbientFloor) {
+        this.micAmbientFloor = this.micAmbientFloor * 0.90 + rawRms * 0.10;
+      } else if (rawRms < this.micAmbientFloor * 2.2) {
+        this.micAmbientFloor = this.micAmbientFloor * 0.992 + rawRms * 0.008;
+      }
+      this.micAmbientFloor = Math.min(0.08, Math.max(0.002, this.micAmbientFloor));
+    }
+
+    const activeFloor =
+      this.sourceMode === "mic" ? Math.max(this.noiseFloor, this.micAmbientFloor * 1.15) : 0;
+    const effectiveRms =
+      this.sourceMode === "mic" ? Math.max(0, rawRms - activeFloor) : rawRms;
+
+    // AGC adaptativo en tiempo real (solo amplifica señales claramente por encima del ruido ambiente)
+    if (this.sourceMode === "mic") {
+      if (effectiveRms > 0.012) {
         const agcAlpha = effectiveRms > this.micActiveRms ? 0.08 : 0.015;
         this.micActiveRms = this.micActiveRms * (1 - agcAlpha) + effectiveRms * agcAlpha;
       }
       const targetAgc = this.autoGainEnabled
-        ? Math.min(5.5, Math.max(0.55, 0.13 / Math.max(0.018, this.micActiveRms)))
+        ? Math.min(4.2, Math.max(0.55, 0.13 / Math.max(0.024, this.micActiveRms)))
         : 1.0;
       this.micAgcGain = this.micAgcGain * 0.94 + targetAgc * 0.06;
       this.autoGainFactor = this.micAgcGain * this.lowAudioBoost;
@@ -1147,7 +1164,9 @@ class AudioEngine {
       }
       let bestCorr = 0;
       let bestLag = 0;
-      if (varEnv > 1e-4) {
+      const envStd = Math.sqrt(varEnv / N);
+      this.envModulationCV = meanEnv > 0.005 ? envStd / meanEnv : 0;
+      if (varEnv > 1e-4 && this.envModulationCV >= 0.07) {
         const minLag = 18; // ~200 BPM
         const maxLag = Math.min(64, Math.floor(N * 0.55)); // ~56 BPM
         for (let lag = minLag; lag <= maxLag; lag++) {
@@ -1168,7 +1187,7 @@ class AudioEngine {
           }
         }
       }
-      this.autoRhythmScore = bestCorr > 0.22 ? Math.min(1, (bestCorr - 0.15) / 0.55) : 0;
+      this.autoRhythmScore = bestCorr > 0.24 ? Math.min(1, (bestCorr - 0.16) / 0.52) : 0;
       if (bestLag > 0 && bestCorr > 0.26) {
         const fps = 1 / Math.max(0.008, this.avgFrameDt || 1 / 60);
         this.autoBpm = Math.round((60 * fps) / bestLag);
@@ -1180,12 +1199,21 @@ class AudioEngine {
       bpm = this.autoBpm;
     }
 
-    // Confianza combinada de música: tonalidad armónica + ritmo periódico + continuidad energética
-    const balancedSpectrum = mid > 0.04 && (bass > 0.03 || high > 0.03);
-    const instantMusicScore =
-      instantEnergy > 0.06 && spectralFlatness < 0.55 && balancedSpectrum
-        ? Math.min(1, rhythmScore * 0.44 + avgTonality * 0.36 + activeRatio * 0.20)
-        : 0;
+    // Confianza combinada de música:
+    // Exige ritmo periódico real, modulación dinámica de envolvente (no ruido estático) y picos armónicos
+    const balancedSpectrum = mid > 0.05 && (bass > 0.04 || high > 0.04);
+    const hasMusicalDynamics = this.envModulationCV >= 0.09 || ioiRhythmScore >= 0.35;
+    const hasHarmonicPeaks = harmonicPeakiness >= 0.16 || avgTonality >= 0.52;
+
+    let instantMusicScore = 0;
+    if (instantEnergy > 0.07 && spectralFlatness < 0.52 && balancedSpectrum) {
+      if (rhythmScore >= 0.28 && hasMusicalDynamics && hasHarmonicPeaks) {
+        instantMusicScore = Math.min(1, rhythmScore * 0.48 + avgTonality * 0.34 + activeRatio * 0.18);
+      } else {
+        // Ruido ambiente estacionario o murmullo sin ritmo claro: límite bajo para no activar baile
+        instantMusicScore = Math.min(0.22, rhythmScore * 0.25 + avgTonality * 0.18);
+      }
+    }
 
     const musicAlpha = instantMusicScore > this.musicConfidence ? 0.15 : activeRatio < 0.35 ? 0.16 : 0.035;
     this.musicConfidence = this.musicConfidence * (1 - musicAlpha) + instantMusicScore * musicAlpha;
