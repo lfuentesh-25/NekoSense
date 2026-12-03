@@ -227,6 +227,14 @@
             <button class="btn-chip preset-btn" data-preset="startle">⚡ Modo Sustos</button>
           </div>
 
+          <div class="agc-bar">
+            <label class="agc-toggle">
+              <input type="checkbox" id="chkAutoGain" checked />
+              <span>🔊 Auto-Adecuar Volumen (AGC)</span>
+            </label>
+            <span class="chip agc-readout" id="agcReadout">Auto: 1.0x</span>
+          </div>
+
           <div class="tuning-sliders-grid">
             <div class="slider-group">
               <label>
@@ -234,6 +242,13 @@
                 <span id="gainVal">1.4x</span>
               </label>
               <input type="range" id="gainSlider" min="0.5" max="4.5" step="0.1" value="1.4" />
+            </div>
+            <div class="slider-group">
+              <label>
+                <span>Refuerzo Audio Bajo</span>
+                <span id="lowBoostVal">1.0x</span>
+              </label>
+              <input type="range" id="lowBoostSlider" min="0.5" max="12.0" step="0.5" value="1.0" />
             </div>
             <div class="slider-group">
               <label>
@@ -249,7 +264,7 @@
               </label>
               <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.22" />
             </div>
-            <div class="slider-group">
+            <div class="slider-group slider-span-2">
               <label>
                 <span>Facilidad para Bailar</span>
                 <span id="danceSensVal">1.0x</span>

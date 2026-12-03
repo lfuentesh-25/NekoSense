@@ -796,3 +796,41 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+.agc-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  background: rgba(77, 226, 197, 0.08);
+  border: 1px solid rgba(77, 226, 197, 0.24);
+  border-radius: 10px;
+}
+
+.agc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #dffcf5;
+  cursor: pointer;
+}
+
+.agc-toggle input {
+  accent-color: var(--energy);
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+}
+
+.agc-readout {
+  color: var(--energy);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-span-2 {
+  grid-column: 1 / -1;
+}

@@ -58,6 +58,10 @@
 
   const gainSlider = document.getElementById("gainSlider");
   const gainVal = document.getElementById("gainVal");
+  const lowBoostSlider = document.getElementById("lowBoostSlider");
+  const lowBoostVal = document.getElementById("lowBoostVal");
+  const chkAutoGain = document.getElementById("chkAutoGain");
+  const agcReadout = document.getElementById("agcReadout");
   const micBoostSlider = document.getElementById("micBoostSlider");
   const micBoostVal = document.getElementById("micBoostVal");
   const peakSensSlider = document.getElementById("peakSensSlider");
@@ -243,11 +247,20 @@
   });
 
   // --- Sliders y Perfiles de Calibración ---
-  function applyCalibrationValues({ gain, micBoost, peak, dance, note }) {
+  function applyCalibrationValues({ gain, lowBoost, autoGain, micBoost, peak, dance, note }) {
     if (gain !== undefined) {
       audio.sensitivity = gain;
       gainSlider.value = String(gain);
       gainVal.textContent = `${gain.toFixed(1)}x`;
+    }
+    if (lowBoost !== undefined) {
+      audio.setLowAudioBoost(lowBoost);
+      lowBoostSlider.value = String(lowBoost);
+      lowBoostVal.textContent = `${lowBoost.toFixed(1)}x`;
+    }
+    if (autoGain !== undefined) {
+      audio.setAutoGainEnabled(autoGain);
+      chkAutoGain.checked = Boolean(autoGain);
     }
     if (micBoost !== undefined) {
       audio.setMicBoost(micBoost);
@@ -269,6 +282,20 @@
       calibrationStatus.textContent = note;
     }
   }
+
+  chkAutoGain.addEventListener("change", () => {
+    applyCalibrationValues({
+      autoGain: chkAutoGain.checked,
+      note: chkAutoGain.checked
+        ? "Auto-Adecuar Volumen (AGC) activo: se adapta automáticamente a audios bajos y altos."
+        : "Auto-Adecuar Volumen desactivado: usa los sliders manuales."
+    });
+  });
+
+  lowBoostSlider.addEventListener("input", () => {
+    const v = parseFloat(lowBoostSlider.value);
+    applyCalibrationValues({ lowBoost: v });
+  });
 
   gainSlider.addEventListener("input", () => {
     const v = parseFloat(gainSlider.value);
@@ -607,6 +634,10 @@
     rawEnergyReadout.textContent = metrics.rawEnergy.toFixed(3);
     rawRmsReadout.textContent = metrics.rawRms.toFixed(4);
     sampleRateReadout.textContent = `${(metrics.sampleRate / 1000).toFixed(1)} kHz`;
+    if (agcReadout) {
+      const g = metrics.appliedGain || 1.0;
+      agcReadout.textContent = `${audio.autoGainEnabled ? "Auto" : "Manual"}: ${g.toFixed(1)}x`;
+    }
 
     energyReadout.textContent = toPct(metrics.energy);
     peakReadout.textContent = toPct(metrics.peakHold);

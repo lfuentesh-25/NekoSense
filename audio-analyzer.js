@@ -62,6 +62,11 @@ class AudioEngine {
     this.fileNormGain = 1.0;
     this.fileWarmupUntil = 0;
     this.fileIsMusic = false;
+    this.fileAnalysisGainNode = null;
+    this.autoGainEnabled = true;
+    this.autoGainFactor = 1.0;
+    this.lowAudioBoost = 1.0;
+    this.activeRmsTracker = 0.08;
     this.micPreGainNode = null;
     this.micBoost = 3.0;
     this.micAgcGain = 1.6;
@@ -197,35 +202,40 @@ class AudioEngine {
     this.fileOffset = 0;
     this.sourceMode = "file";
 
-    // Calcular RMS promedio del archivo para normalizar su volumen de análisis
-    // (evita que canciones masterizadas saturen los picos al 100% y disparen susto)
+    // Calcular RMS activo (percentil 80 de ventanas no silenciosas) para normalizar incluso audios muy bajos
+    // sin que los tramos de silencio arruinen la estimación ni saturen las canciones fuertes
     const ch0 = this.audioBuffer.getChannelData(0);
-    const step = Math.max(1, Math.floor(ch0.length / 12000));
-    let sumSq = 0;
-    let count = 0;
-    for (let i = 0; i < ch0.length; i += step) {
-      const s = ch0[i];
-      sumSq += s * s;
-      count++;
-    }
-    const fileRms = count > 0 ? Math.sqrt(sumSq / count) : 0.15;
-    this.fileNormGain = fileRms > 0.015 ? Math.min(1.4, Math.max(0.20, 0.11 / fileRms)) : 1.0;
-
-    // Pre-evaluar si el archivo completo tiene perfil musical sostenido (duración > 6s y energía continua)
-    let activeWindows = 0;
-    const winCount = 8;
+    const winCount = 32;
     const winSize = Math.max(1, Math.floor(ch0.length / winCount));
+    const windowRmsList = [];
     for (let w = 0; w < winCount; w++) {
       const start = w * winSize;
       const sampleEnd = Math.min(ch0.length, start + Math.min(winSize, 4096));
       let wSq = 0;
+      let wCount = 0;
       for (let i = start; i < sampleEnd; i += 4) {
-        wSq += ch0[i] * ch0[i];
+        const s = ch0[i];
+        wSq += s * s;
+        wCount++;
       }
-      const wRms = Math.sqrt(wSq / Math.max(1, (sampleEnd - start) / 4));
-      if (wRms > fileRms * 0.35) activeWindows++;
+      const wRms = wCount > 0 ? Math.sqrt(wSq / wCount) : 0;
+      windowRmsList.push(wRms);
     }
-    this.fileIsMusic = this.audioBuffer.duration >= 6.0 && activeWindows >= 6;
+
+    const activeWinRms = windowRmsList.filter((r) => r > 0.0004).sort((a, b) => a - b);
+    const refRms =
+      activeWinRms.length > 0
+        ? activeWinRms[Math.min(activeWinRms.length - 1, Math.floor(activeWinRms.length * 0.78))]
+        : 0.12;
+
+    // Permite amplificar archivos muy bajos hasta 22x para el análisis sin deformar audios fuertes
+    this.fileNormGain = refRms > 0.0003 ? Math.min(22.0, Math.max(0.22, 0.15 / refRms)) : 1.0;
+    this.autoGainFactor = this.fileNormGain;
+    this.activeRmsTracker = 0.12;
+
+    // Pre-evaluar si TODO el archivo es música continua (no grabaciones mixtas con silencio/voz/aplausos)
+    const continuousActive = windowRmsList.filter((r) => r > refRms * 0.42).length;
+    this.fileIsMusic = this.audioBuffer.duration >= 8.0 && continuousActive >= Math.floor(winCount * 0.85);
 
     return this.audioBuffer.duration;
   }
@@ -245,9 +255,24 @@ class AudioEngine {
     fadeGain.gain.setValueAtTime(0.001, now);
     fadeGain.gain.linearRampToValueAtTime(1.0, now + 0.045);
 
+    // Rama de análisis amplificada para que FFT/espectro/YAMNet también reciban señal fuerte en audios bajos
+    this.fileAnalysisGainNode = this.ctx.createGain();
+    const effectiveAnalysisBoost = this.autoGainEnabled
+      ? Math.min(24.0, Math.max(0.25, this.fileNormGain * this.lowAudioBoost))
+      : Math.min(12.0, this.lowAudioBoost);
+    this.fileAnalysisGainNode.gain.setValueAtTime(effectiveAnalysisBoost, now);
+
+    // Rama de altavoces con refuerzo seguro moderado (para que el usuario escuche audios bajos sin dañar oídos)
+    const speakerSafeGain = this.ctx.createGain();
+    const safeBoost = Math.min(3.5, Math.max(0.85, Math.sqrt(Math.max(1, effectiveAnalysisBoost))));
+    speakerSafeGain.gain.setValueAtTime(safeBoost, now);
+
     source.connect(fadeGain);
-    fadeGain.connect(this.analyser);
-    fadeGain.connect(this.outputGain);
+    fadeGain.connect(this.fileAnalysisGainNode);
+    this.fileAnalysisGainNode.connect(this.analyser);
+
+    fadeGain.connect(speakerSafeGain);
+    speakerSafeGain.connect(this.outputGain);
 
     source.onended = () => {
       // Solo reaccionar si no fue detenido manualmente
@@ -311,6 +336,14 @@ class AudioEngine {
   }
 
   _teardownFileSource() {
+    if (this.fileAnalysisGainNode) {
+      try {
+        this.fileAnalysisGainNode.disconnect();
+      } catch (_) {
+        // Ignorar
+      }
+      this.fileAnalysisGainNode = null;
+    }
     if (this.fileSource) {
       try {
         this.fileSource.onended = null;
@@ -321,6 +354,21 @@ class AudioEngine {
       }
       this.fileSource = null;
     }
+  }
+
+  setLowAudioBoost(val) {
+    this.lowAudioBoost = Math.max(0.5, Math.min(12.0, val));
+    if (this.fileAnalysisGainNode && this.ctx) {
+      const target = this.autoGainEnabled
+        ? Math.min(24.0, Math.max(0.25, this.fileNormGain * this.lowAudioBoost))
+        : Math.min(12.0, this.lowAudioBoost);
+      this.fileAnalysisGainNode.gain.setValueAtTime(target, this.ctx.currentTime);
+    }
+  }
+
+  setAutoGainEnabled(enabled) {
+    this.autoGainEnabled = Boolean(enabled);
+    this.setLowAudioBoost(this.lowAudioBoost);
   }
 
   /**
@@ -885,18 +933,37 @@ class AudioEngine {
     const effectiveRms =
       this.sourceMode === "mic" ? Math.max(0, rawRms - this.noiseFloor) : rawRms;
 
-    // AGC por software para micrófono: sube señales débiles de habitación y doma música muy cercana
+    // AGC adaptativo en tiempo real (para micrófono y para archivos cuando Auto-Nivel está activo)
     if (this.sourceMode === "mic") {
       if (effectiveRms > 0.005) {
         const agcAlpha = effectiveRms > this.micActiveRms ? 0.08 : 0.015;
         this.micActiveRms = this.micActiveRms * (1 - agcAlpha) + effectiveRms * agcAlpha;
       }
-      const targetAgc = Math.min(5.5, Math.max(0.55, 0.13 / Math.max(0.018, this.micActiveRms)));
+      const targetAgc = this.autoGainEnabled
+        ? Math.min(5.5, Math.max(0.55, 0.13 / Math.max(0.018, this.micActiveRms)))
+        : 1.0;
       this.micAgcGain = this.micAgcGain * 0.94 + targetAgc * 0.06;
+      this.autoGainFactor = this.micAgcGain * this.lowAudioBoost;
+    } else if (this.sourceMode === "file") {
+      // fileAnalysisGainNode ya preamplifica la señal en Web Audio; aquí ajustamos fino sin duplicar
+      if (this.autoGainEnabled && effectiveRms > 0.004) {
+        const alpha = effectiveRms > this.activeRmsTracker ? 0.06 : 0.012;
+        this.activeRmsTracker = this.activeRmsTracker * (1 - alpha) + effectiveRms * alpha;
+      }
+      const fineAgc = this.autoGainEnabled
+        ? Math.min(4.0, Math.max(0.65, 0.14 / Math.max(0.02, this.activeRmsTracker)))
+        : 1.0;
+      this.autoGainFactor = fineAgc;
+    } else {
+      this.autoGainFactor = this.lowAudioBoost;
     }
 
     const sourceNorm =
-      this.sourceMode === "file" ? this.fileNormGain : this.sourceMode === "mic" ? this.micAgcGain : 1.0;
+      this.sourceMode === "file"
+        ? this.autoGainFactor
+        : this.sourceMode === "mic"
+          ? this.micAgcGain * this.lowAudioBoost
+          : this.lowAudioBoost;
     const rawScaled = effectiveRms * this.sensitivity * 2.0 * sourceNorm;
     // Compresión suave (soft-knee) para que música fuerte no sature en 100%
     const instantEnergy = Math.min(1.05, rawScaled / (1 + rawScaled * 0.42));
@@ -1174,6 +1241,12 @@ class AudioEngine {
       isBeat,
       bpm: this.estimatedBpm,
       musicConfidence: this.musicConfidence,
+      appliedGain:
+        this.sourceMode === "file"
+          ? (this.fileAnalysisGainNode ? this.fileAnalysisGainNode.gain.value : this.fileNormGain) * this.autoGainFactor
+          : this.sourceMode === "mic"
+            ? this.micBoost * this.micAgcGain * this.lowAudioBoost
+            : this.lowAudioBoost,
       spectrum: this.freqData,
       history: this.history
     };
@@ -1245,6 +1318,7 @@ class AudioEngine {
       isBeat: false,
       bpm: 0,
       musicConfidence: 0,
+      appliedGain: 1.0,
       spectrum: null,
       history: this.history
     };
