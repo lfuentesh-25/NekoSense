@@ -61,6 +61,7 @@ class CatEmotionEngine {
     this.danceEvidence = 0;
     this.dancePhase = 0;
     this.danceSensitivity = 1.0;
+    this.musicHoldUntil = 0;
   }
 
   pet() {
@@ -118,9 +119,12 @@ class CatEmotionEngine {
       (aiContext?.bank?.emotion === "baile" && aiContext?.bank?.confidence >= 0.45) ||
       (aiContext?.yamnet?.musicScore >= 0.22);
     const inMusicGroove =
-      this.danceEvidence > 0.34 ||
-      musicConfidence > 0.34 ||
-      rhythmScore > 0.36 ||
+      this.emotion === "baile" ||
+      nowMs < this.musicHoldUntil ||
+      this.danceEvidence > 0.30 ||
+      musicConfidence > 0.30 ||
+      rhythmScore > 0.32 ||
+      tonality >= 0.48 ||
       fileIsMusic ||
       aiSuggestsMusic;
 
@@ -128,11 +132,11 @@ class CatEmotionEngine {
       this.lastSoundTime = nowMs;
 
       const isLoudStartle = inMusicGroove
-        ? (peakIntensity > 0.86 && delta > 0.30)
+        ? (peakIntensity > 0.90 && delta > 0.36 && tonality < 0.28)
         : (
-            (peakIntensity > 0.58 && delta > 0.14) ||
-            peakIntensity > 0.72 ||
-            (instantEnergy > 0.48 && delta > 0.18 && this.sleepiness > 0.55)
+            (peakIntensity > 0.60 && delta > 0.16 && tonality < 0.48) ||
+            (peakIntensity > 0.76 && tonality < 0.40) ||
+            (instantEnergy > 0.48 && delta > 0.20 && this.sleepiness > 0.55)
           );
 
       if (isLoudStartle) {
@@ -260,16 +264,32 @@ class CatEmotionEngine {
     const activeBpm = bpm >= 60 && bpm <= 190 ? bpm : 118;
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
 
+    // Retención musical: una vez que detecta música, mantiene el baile continuo hasta que pare
+    if (this.danceEvidence >= 0.46 && energy > 0.08 && this.startle < 0.45 && this.annoyance < 0.45) {
+      this.musicHoldUntil = nowMs + 1450;
+    } else if (this.emotion === "baile" && energy > 0.05 && (tonality > 0.34 || rhythmScore > 0.25 || this.danceEvidence >= 0.24)) {
+      this.musicHoldUntil = Math.max(this.musicHoldUntil, nowMs + 950);
+    }
+    if (isQuiet) {
+      this.musicHoldUntil = Math.min(this.musicHoldUntil, nowMs + 400);
+    }
+
     const wantsDance =
       this.emotion === "baile"
-        ? (this.danceEvidence >= 0.30 && energy > 0.06 && this.startle < 0.45)
-        : (this.danceEvidence >= 0.48 && energy > 0.08 && this.startle < 0.35 && this.annoyance < 0.42);
+        ? (nowMs < this.musicHoldUntil || (this.danceEvidence >= 0.26 && energy > 0.055))
+        : (this.danceEvidence >= 0.44 && energy > 0.075 && this.annoyance < 0.45);
+
+    // Si acaba de empezar música confirmada tras un susto falso, romper el bloqueo de susto de inmediato
+    if (wantsDance && this.emotion === "susto" && this.danceEvidence >= 0.48 && tonality >= 0.35) {
+      this.holdUntil = 0;
+      this.startle = Math.min(this.startle, 0.25);
+    }
 
     if (nowMs < this.petBoostUntil && this.startle < 0.35) {
       this.emotion = "alegria";
       this.reason = "Acariciado -> ronroneando feliz";
     } else if (nowMs >= this.holdUntil) {
-      if (this.startle > 0.58) {
+      if (this.startle > 0.58 && !wantsDance) {
         this.emotion = "susto";
         this.reason = "Aún recuperándose del susto";
       } else if (hasAiSignal && bankPred && bankPred.emotion && bankPred.confidence >= 0.48) {

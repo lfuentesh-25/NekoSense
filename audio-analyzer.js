@@ -51,18 +51,27 @@ class AudioEngine {
     this.lastBeatTime = 0;
     this.musicConfidence = 0;
     this.estimatedBpm = 0;
+    this.envHistory = [];
+    this.tonalityHistory = [];
+    this.activeHistory = [];
+    this.autoRhythmScore = 0;
+    this.autoBpm = 0;
+    this.autoCounter = 0;
 
-    // Normalización automática para archivos cargados y preamplificación de micrófono
+    // Normalización automática para archivos cargados y preamplificación + AGC de micrófono
     this.fileNormGain = 1.0;
     this.fileWarmupUntil = 0;
     this.fileIsMusic = false;
     this.micPreGainNode = null;
     this.micBoost = 3.0;
+    this.micAgcGain = 1.6;
+    this.micActiveRms = 0.08;
     this.noiseFloor = 0.0;
     this.calibratingUntil = 0;
     this.calibrationSamples = [];
     this.onCalibrationDone = null;
     this.lastAnalyzeMs = 0;
+    this.avgFrameDt = 1 / 60;
     this.demoTimers = [];
 
     // Historial para gráfica (últimos ~150 frames)
@@ -126,7 +135,7 @@ class AudioEngine {
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: true
+        autoGainControl: false
       }
     });
 
@@ -137,8 +146,13 @@ class AudioEngine {
     this.micSource.connect(this.micPreGainNode);
     this.micPreGainNode.connect(this.analyser);
     this.sourceMode = "mic";
-    this.slowAvgEnergy = 0.05;
+    this.slowAvgEnergy = 0.08;
+    this.micAgcGain = 1.5;
+    this.micActiveRms = 0.08;
     this.beatTimes = [];
+    this.envHistory = [];
+    this.tonalityHistory = [];
+    this.activeHistory = [];
     this.musicConfidence = 0;
   }
 
@@ -323,9 +337,10 @@ class AudioEngine {
       node.connect(this.outputGain);
     };
 
-    if (this.sourceMode === "none") {
-      this.sourceMode = "sfx";
+    if (this.isPlayingFile) {
+      this.pauseFile();
     }
+    this.sourceMode = "sfx";
 
     if (type === "thunder") {
       // Pico súbito de ruido + subgrave (Susto)
@@ -869,11 +884,22 @@ class AudioEngine {
 
     const effectiveRms =
       this.sourceMode === "mic" ? Math.max(0, rawRms - this.noiseFloor) : rawRms;
+
+    // AGC por software para micrófono: sube señales débiles de habitación y doma música muy cercana
+    if (this.sourceMode === "mic") {
+      if (effectiveRms > 0.005) {
+        const agcAlpha = effectiveRms > this.micActiveRms ? 0.08 : 0.015;
+        this.micActiveRms = this.micActiveRms * (1 - agcAlpha) + effectiveRms * agcAlpha;
+      }
+      const targetAgc = Math.min(5.5, Math.max(0.55, 0.13 / Math.max(0.018, this.micActiveRms)));
+      this.micAgcGain = this.micAgcGain * 0.94 + targetAgc * 0.06;
+    }
+
     const sourceNorm =
-      this.sourceMode === "file" ? this.fileNormGain : this.sourceMode === "mic" ? 1.75 : 1.0;
-    const rawScaled = effectiveRms * this.sensitivity * 2.1 * sourceNorm;
+      this.sourceMode === "file" ? this.fileNormGain : this.sourceMode === "mic" ? this.micAgcGain : 1.0;
+    const rawScaled = effectiveRms * this.sensitivity * 2.0 * sourceNorm;
     // Compresión suave (soft-knee) para que música fuerte no sature en 100%
-    const instantEnergy = Math.min(1.05, rawScaled / (1 + rawScaled * 0.35));
+    const instantEnergy = Math.min(1.05, rawScaled / (1 + rawScaled * 0.42));
 
     const inFileWarmup = this.sourceMode === "file" && nowMs < this.fileWarmupUntil;
 
@@ -1001,7 +1027,7 @@ class AudioEngine {
     }
 
     // Calcular regularidad de intervalos entre beats (IOI) y BPM
-    let rhythmScore = 0;
+    let ioiRhythmScore = 0;
     let bpm = 0;
     if (this.beatTimes.length >= 3) {
       const intervals = [];
@@ -1017,24 +1043,88 @@ class AudioEngine {
           intervals.reduce((a, b) => a + (b - meanIoi) * (b - meanIoi), 0) / intervals.length;
         const cv = Math.sqrt(variance) / (meanIoi || 1); // Coeficiente de variación
         if (cv < 0.38) {
-          rhythmScore = Math.max(0, Math.min(1, 1 - cv / 0.38));
+          ioiRhythmScore = Math.max(0, Math.min(1, 1 - cv / 0.38));
           bpm = Math.round(60 / meanIoi);
         }
       }
     }
 
-    // Confianza combinada de música: exige tonalidad armónica + ritmo estable (evita ruido/voz/sirenas)
-    const balancedSpectrum = mid > 0.06 && (bass > 0.05 || high > 0.05);
+    // Autocorrelación de envolvente + continuidad + tonalidad promedio (funciona incluso con eco de sala/micrófono)
+    const envPoint = bass * 0.45 + mid * 0.40 + normFlux * 0.6;
+    this.envHistory.push(envPoint);
+    if (this.envHistory.length > 150) this.envHistory.shift();
+
+    this.tonalityHistory.push(tonality);
+    if (this.tonalityHistory.length > 60) this.tonalityHistory.shift();
+
+    this.activeHistory.push(instantEnergy > 0.055 ? 1 : 0);
+    if (this.activeHistory.length > 90) this.activeHistory.shift();
+
+    const activeRatio =
+      this.activeHistory.length > 0
+        ? this.activeHistory.reduce((a, b) => a + b, 0) / this.activeHistory.length
+        : 0;
+    const avgTonality =
+      this.tonalityHistory.length > 0
+        ? this.tonalityHistory.reduce((a, b) => a + b, 0) / this.tonalityHistory.length
+        : tonality;
+
+    this.autoCounter++;
+    if (this.autoCounter % 4 === 0 && this.envHistory.length >= 90) {
+      const N = this.envHistory.length;
+      const meanEnv = this.envHistory.reduce((a, b) => a + b, 0) / N;
+      let varEnv = 0;
+      for (let i = 0; i < N; i++) {
+        const d = this.envHistory[i] - meanEnv;
+        varEnv += d * d;
+      }
+      let bestCorr = 0;
+      let bestLag = 0;
+      if (varEnv > 1e-4) {
+        const minLag = 18; // ~200 BPM
+        const maxLag = Math.min(64, Math.floor(N * 0.55)); // ~56 BPM
+        for (let lag = minLag; lag <= maxLag; lag++) {
+          let num = 0;
+          let denA = 0;
+          let denB = 0;
+          for (let i = lag; i < N; i++) {
+            const a = this.envHistory[i] - meanEnv;
+            const b = this.envHistory[i - lag] - meanEnv;
+            num += a * b;
+            denA += a * a;
+            denB += b * b;
+          }
+          const corr = denA > 0 && denB > 0 ? num / Math.sqrt(denA * denB) : 0;
+          if (corr > bestCorr) {
+            bestCorr = corr;
+            bestLag = lag;
+          }
+        }
+      }
+      this.autoRhythmScore = bestCorr > 0.22 ? Math.min(1, (bestCorr - 0.15) / 0.55) : 0;
+      if (bestLag > 0 && bestCorr > 0.26) {
+        const fps = 1 / Math.max(0.008, this.avgFrameDt || 1 / 60);
+        this.autoBpm = Math.round((60 * fps) / bestLag);
+      }
+    }
+
+    const rhythmScore = Math.max(ioiRhythmScore, this.autoRhythmScore);
+    if (!bpm && this.autoBpm >= 55 && this.autoBpm <= 200) {
+      bpm = this.autoBpm;
+    }
+
+    // Confianza combinada de música: tonalidad armónica + ritmo periódico + continuidad energética
+    const balancedSpectrum = mid > 0.04 && (bass > 0.03 || high > 0.03);
     const instantMusicScore =
-      instantEnergy > 0.08 && spectralFlatness < 0.50 && balancedSpectrum
-        ? Math.min(1, rhythmScore * 0.55 + tonality * 0.45)
+      instantEnergy > 0.06 && spectralFlatness < 0.55 && balancedSpectrum
+        ? Math.min(1, rhythmScore * 0.44 + avgTonality * 0.36 + activeRatio * 0.20)
         : 0;
 
-    const musicAlpha = instantMusicScore > this.musicConfidence ? 0.12 : 0.05;
+    const musicAlpha = instantMusicScore > this.musicConfidence ? 0.15 : activeRatio < 0.35 ? 0.16 : 0.035;
     this.musicConfidence = this.musicConfidence * (1 - musicAlpha) + instantMusicScore * musicAlpha;
-    if (bpm > 0) {
+    if (bpm > 0 && this.musicConfidence > 0.25) {
       this.estimatedBpm = this.estimatedBpm ? Math.round(this.estimatedBpm * 0.8 + bpm * 0.2) : bpm;
-    } else if (this.musicConfidence < 0.2) {
+    } else if (this.musicConfidence < 0.18) {
       this.estimatedBpm = 0;
     }
 
@@ -1049,6 +1139,7 @@ class AudioEngine {
     }
 
     const dtAnalyzeSec = this.lastAnalyzeMs ? Math.min(0.1, Math.max(0.005, (nowMs - this.lastAnalyzeMs) / 1000)) : 1 / 60;
+    this.avgFrameDt = this.avgFrameDt * 0.9 + dtAnalyzeSec * 0.1;
     this.lastAnalyzeMs = nowMs;
     const frameSize = this.analyser.fftSize;
     const sampleRate = this.ctx.sampleRate;

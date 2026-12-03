@@ -76,7 +76,7 @@ class SoundBankTrainer {
     let skipped = 0;
 
     for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith("audio/") && !/\.(wav|mp3|ogg|flac|m4a|webm)$/i.test(file.name)) {
+      if (!file.type.startsWith("audio/") && !/\.(wav|mp3|ogg|flac|m4a|aac|opus|webm|mp4)$/i.test(file.name)) {
         skipped++;
         continue;
       }
@@ -97,7 +97,7 @@ class SoundBankTrainer {
   async addFolderFiles(fileList, decodeAudioFn) {
     const counts = { added: 0, unmatched: 0, skipped: 0 };
     for (const file of Array.from(fileList)) {
-      if (!file.type.startsWith("audio/") && !/\.(wav|mp3|ogg|flac|m4a|webm)$/i.test(file.name)) {
+      if (!file.type.startsWith("audio/") && !/\.(wav|mp3|ogg|flac|m4a|aac|opus|webm|mp4)$/i.test(file.name)) {
         counts.skipped++;
         continue;
       }

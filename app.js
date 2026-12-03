@@ -157,7 +157,7 @@
   document.addEventListener("drop", (e) => {
     e.preventDefault();
     const file = e.dataTransfer?.files?.[0];
-    if (file && file.type.startsWith("audio/")) {
+    if (file && (file.type.startsWith("audio/") || /\.(mp3|wav|ogg|m4a|aac|flac|opus|webm|mp4)$/i.test(file.name))) {
       handleAudioFile(file);
     }
   });
@@ -232,11 +232,13 @@
   // --- Botones de sonidos de prueba ---
   document.querySelectorAll("[data-sfx]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (audio.sourceMode === "mic") {
+        audio.stopMic();
+        updateMicButton(false);
+      }
       const sfx = btn.getAttribute("data-sfx");
       audio.playTestSound(sfx);
-      if (audio.sourceMode === "sfx") {
-        sourceTag.textContent = `Fuente: Prueba (${btn.textContent.trim()})`;
-      }
+      sourceTag.textContent = `Fuente: Prueba (${btn.textContent.trim()})`;
     });
   });
 
