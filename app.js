@@ -648,8 +648,13 @@
     highVal.textContent = toPct(metrics.high);
 
     const dancePct = Math.round(Math.max(0, Math.min(1, state.danceEvidence || 0)) * 100);
-    musicDetectVal.textContent =
-      metrics.bpm > 0 && dancePct >= 25 ? `${dancePct}% · ${metrics.bpm} BPM` : `${dancePct}%`;
+    const confirmPct = state.musicConfirmPct || 0;
+    if (state.emotion !== "baile" && confirmPct >= 20 && confirmPct < 100) {
+      musicDetectVal.textContent = `Zona 1s: ${confirmPct}%`;
+    } else {
+      musicDetectVal.textContent =
+        metrics.bpm > 0 && dancePct >= 25 ? `${dancePct}% · ${metrics.bpm} BPM` : `${dancePct}%`;
+    }
 
     if (metrics.energy < 0.03) {
       dominantBand.textContent = "Silencio";

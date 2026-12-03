@@ -62,6 +62,8 @@ class CatEmotionEngine {
     this.dancePhase = 0;
     this.danceSensitivity = 1.0;
     this.musicHoldUntil = 0;
+    this.musicConfirmMs = 0;
+    this.stateStableUntil = 0;
   }
 
   pet() {
@@ -256,39 +258,54 @@ class CatEmotionEngine {
     // Doble seguro anti-ruido ambiente (micrófonos de celular muy sensibles):
     // sin ritmo periódico ni confirmación IA/archivo musical, limitar la evidencia por debajo del umbral de baile
     const hasConfirmedRhythmOrAi =
-      rhythmScore >= 0.25 ||
-      yamnetMusic >= 0.20 ||
+      rhythmScore >= 0.32 ||
+      yamnetMusic >= 0.22 ||
       fileIsMusic ||
-      (bankPred && bankPred.emotion === "baile" && bankPred.confidence >= 0.46);
+      (bankPred && bankPred.emotion === "baile" && bankPred.confidence >= 0.48);
     if (!hasConfirmedRhythmOrAi) {
-      rawMusicEvidence = Math.min(0.28, rawMusicEvidence);
+      rawMusicEvidence = Math.min(0.24, rawMusicEvidence);
     }
 
     if (isQuiet || this.annoyance > 0.48) {
       this.danceEvidence = Math.max(0, this.danceEvidence - dt * 0.9);
     } else {
-      const rate = rawMusicEvidence > this.danceEvidence ? dt * 1.5 : dt * 0.55;
+      const rate = rawMusicEvidence > this.danceEvidence ? dt * 1.45 : dt * 0.45;
       this.danceEvidence = Math.min(1, this.danceEvidence * (1 - rate) + rawMusicEvidence * rate);
     }
+
+    // Zona de detección de ritmo de 1 segundo antes de empezar a bailar
+    const rhythmFrameOk =
+      hasConfirmedRhythmOrAi &&
+      rawMusicEvidence >= 0.44 &&
+      energy >= 0.08 &&
+      this.annoyance < 0.45;
+    if (rhythmFrameOk) {
+      this.musicConfirmMs = Math.min(1400, this.musicConfirmMs + dt * 1000);
+    } else {
+      this.musicConfirmMs = Math.max(0, this.musicConfirmMs - dt * 1400);
+    }
+    const rhythmConfirmed = this.musicConfirmMs >= 1000;
+    const inRhythmCheckZone =
+      this.musicConfirmMs >= 260 && !rhythmConfirmed && this.emotion !== "baile";
 
     // Avanzar fase de baile al ritmo real (BPM detectado o ~118 BPM por defecto)
     const activeBpm = bpm >= 60 && bpm <= 190 ? bpm : 118;
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
 
-    // Retención musical: una vez que detecta música, mantiene el baile continuo hasta que pare
-    if (this.danceEvidence >= 0.46 && energy > 0.08 && this.startle < 0.45 && this.annoyance < 0.45) {
-      this.musicHoldUntil = nowMs + 1450;
-    } else if (this.emotion === "baile" && energy > 0.05 && (tonality > 0.34 || rhythmScore > 0.25 || this.danceEvidence >= 0.24)) {
-      this.musicHoldUntil = Math.max(this.musicHoldUntil, nowMs + 950);
+    // Retención musical: una vez que confirma el ritmo (>=1s), mantiene el baile continuo hasta que pare
+    if (rhythmConfirmed && this.danceEvidence >= 0.46 && energy > 0.075 && this.startle < 0.45 && this.annoyance < 0.45) {
+      this.musicHoldUntil = nowMs + 1800;
+    } else if (this.emotion === "baile" && energy > 0.055 && (tonality > 0.30 || rhythmScore > 0.22 || this.danceEvidence >= 0.22)) {
+      this.musicHoldUntil = Math.max(this.musicHoldUntil, nowMs + 1200);
     }
     if (isQuiet) {
-      this.musicHoldUntil = Math.min(this.musicHoldUntil, nowMs + 400);
+      this.musicHoldUntil = Math.min(this.musicHoldUntil, nowMs + 450);
     }
 
     const wantsDance =
       this.emotion === "baile"
         ? (nowMs < this.musicHoldUntil || (this.danceEvidence >= 0.26 && energy > 0.055))
-        : (this.danceEvidence >= 0.44 && energy > 0.075 && this.annoyance < 0.45);
+        : (rhythmConfirmed && this.danceEvidence >= 0.46 && energy > 0.075 && this.annoyance < 0.45);
 
     // Si acaba de empezar música confirmada tras un susto falso, romper el bloqueo de susto de inmediato
     if (wantsDance && this.emotion === "susto" && this.danceEvidence >= 0.48 && tonality >= 0.35) {
@@ -300,44 +317,65 @@ class CatEmotionEngine {
       this.emotion = "alegria";
       this.reason = "Acariciado -> ronroneando feliz";
     } else if (nowMs >= this.holdUntil) {
+      let nextEmotion = "calma";
+      let nextReason = energy > 0.03 ? "Escuchando sonido ambiental" : "Esperando sonidos...";
+
       if (this.startle > 0.58 && !wantsDance) {
-        this.emotion = "susto";
-        this.reason = "Aún recuperándose del susto";
+        nextEmotion = "susto";
+        nextReason = "Aún recuperándose del susto";
       } else if (hasAiSignal && bankPred && bankPred.emotion && bankPred.confidence >= 0.48) {
-        this.emotion = bankPred.emotion;
-        this.reason = `Banco entrenado: ${bankPred.emotion} (${Math.round(bankPred.confidence * 100)}%)`;
-        this._nudgeMoodForEmotion(bankPred.emotion, dt);
+        if (bankPred.emotion === "baile" && !rhythmConfirmed && this.emotion !== "baile") {
+          nextEmotion = "curiosidad";
+          nextReason = `Confirmando ritmo (1s): ${Math.round(this.musicConfirmMs / 10)}%`;
+        } else {
+          nextEmotion = bankPred.emotion;
+          nextReason = `Banco entrenado: ${bankPred.emotion} (${Math.round(bankPred.confidence * 100)}%)`;
+          this._nudgeMoodForEmotion(bankPred.emotion, dt);
+        }
       } else if (wantsDance) {
-        this.emotion = "baile";
+        nextEmotion = "baile";
         const bpmTag = activeBpm ? `${activeBpm} BPM` : "ritmo estable";
-        this.reason = yamnetMusic >= 0.22
+        nextReason = yamnetMusic >= 0.22
           ? `Música confirmada (${bpmTag} · YAMNet ${Math.round(yamnetMusic * 100)}%)`
           : `Música detectada (${bpmTag} · ${Math.round(this.danceEvidence * 100)}% conf.)`;
         this._nudgeMoodForEmotion("baile", dt);
+      } else if (inRhythmCheckZone) {
+        nextEmotion = "curiosidad";
+        nextReason = `Zona de ritmo (1s): ${Math.round(this.musicConfirmMs / 10)}%...`;
       } else if (hasAiSignal && yamnetPred && yamnetPred.bestEmotion && yamnetPred.bestScore >= 0.20) {
-        this.emotion = yamnetPred.bestEmotion;
-        this.reason = `IA YAMNet: ${yamnetPred.topLabel || yamnetPred.bestEmotion} (${Math.round(yamnetPred.bestScore * 100)}%)`;
-        this._nudgeMoodForEmotion(yamnetPred.bestEmotion, dt);
+        nextEmotion = yamnetPred.bestEmotion === "baile" ? "curiosidad" : yamnetPred.bestEmotion;
+        nextReason = `IA YAMNet: ${yamnetPred.topLabel || yamnetPred.bestEmotion} (${Math.round(yamnetPred.bestScore * 100)}%)`;
+        this._nudgeMoodForEmotion(nextEmotion, dt);
       } else if (this.annoyance > 0.45) {
-        this.emotion = "alerta";
-        this.reason = `Graves intensos sostenidos (${Math.round(bass * 100)}%)`;
+        nextEmotion = "alerta";
+        nextReason = `Graves intensos sostenidos (${Math.round(bass * 100)}%)`;
       } else if (this.startle > 0.30) {
-        this.emotion = "sorpresa";
-        this.reason = "Atento tras un pico de sonido";
+        nextEmotion = "sorpresa";
+        nextReason = "Atento tras un pico de sonido";
       } else if ((this.rhythmicEnergyAccum > 0.38 || (energy > 0.20 && this.valence > 0.66)) && this.valence > 0.52) {
-        this.emotion = "alegria";
-        this.reason = `Energía musical estable (${Math.round(energy * 100)}%)`;
+        nextEmotion = "alegria";
+        nextReason = `Energía musical estable (${Math.round(energy * 100)}%)`;
       } else if (this.curiosity > 0.34 || (energy > 0.08 && high > 0.14)) {
-        this.emotion = "curiosidad";
-        this.reason = "Sonido agudo o suave llamando su atención";
+        nextEmotion = "curiosidad";
+        nextReason = "Sonido agudo o suave llamando su atención";
       } else if (this.sleepiness > 0.58 || this.softAmbientAccum > 0.45) {
-        this.emotion = "flojera";
-        this.reason = this.softAmbientAccum > 0.45
+        nextEmotion = "flojera";
+        nextReason = this.softAmbientAccum > 0.45
           ? "Sonido suave relajante -> hora de siesta"
           : "Ambiente tranquilo -> le dio flojera";
-      } else {
-        this.emotion = "calma";
-        this.reason = energy > 0.03 ? "Escuchando sonido ambiental" : "Esperando sonidos...";
+      }
+
+      // Estabilidad temporal: evita cambios bruscos entre estados continuos en < 750 ms
+      const isUrgentOverride =
+        nextEmotion === "susto" ||
+        nextEmotion === "sorpresa" ||
+        nextEmotion === "baile";
+      if (nextEmotion === this.emotion) {
+        this.reason = nextReason;
+      } else if (isUrgentOverride || nowMs >= this.stateStableUntil) {
+        this.emotion = nextEmotion;
+        this.reason = nextReason;
+        this.stateStableUntil = nowMs + 750;
       }
     }
 
@@ -352,6 +390,7 @@ class CatEmotionEngine {
       beatPulse: this.recentBeatPulse,
       dancePhase: this.dancePhase,
       danceEvidence: this.danceEvidence,
+      musicConfirmPct: Math.min(100, Math.round(this.musicConfirmMs / 10)),
       bpm: activeBpm,
       energy,
       high,
