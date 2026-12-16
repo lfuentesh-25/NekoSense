@@ -1,4 +1,4 @@
-﻿/**
+/**
  * NekoSense (versiÃ³n simple): micrÃ³fono + archivo + sonidos de prueba.
  * Todo se calibra solo: detecta si es celular o laptop, ajusta ganancia,
  * mide el ruido de fondo y carga la IA (YAMNet) automÃ¡ticamente.
