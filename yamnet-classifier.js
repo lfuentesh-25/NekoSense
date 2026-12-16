@@ -91,7 +91,7 @@ class YamnetAudioClassifier {
             "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite"
         },
         maxResults: 5,
-        scoreThreshold: 0.12
+        scoreThreshold: 0.07
       });
       this.enabled = true;
     } finally {
@@ -172,7 +172,7 @@ class YamnetAudioClassifier {
 
       this.lastResult = {
         categories: mappedCategories,
-        bestEmotion: bestScore >= 0.16 ? bestEmotion : null,
+        bestEmotion: bestScore >= 0.13 ? bestEmotion : null,
         bestScore,
         musicScore: emotionScores.baile,
         topLabel: mappedCategories[0] ? mappedCategories[0].name : null

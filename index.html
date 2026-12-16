@@ -3,358 +3,55 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NekoSense — Gato Digital Reactivo al Sonido</title>
+  <title>NekoSense — Gato Digital</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true">🐱</span>
-        <div>
-          <h1>NekoSense</h1>
-          <p class="subtitle">Gato digital reactivo al sonido, energía y picos de audio</p>
-        </div>
-      </div>
-
-      <div class="status-pill" id="emotionBadge" data-emotion="calma">
-        <span class="status-dot"></span>
+  <main class="app">
+    <header class="top">
+      <h1>🐱 NekoSense</h1>
+      <div class="pill" id="emotionBadge" data-emotion="calma">
+        <span class="dot"></span>
         <span id="emotionLabel">Calma</span>
-        <span class="status-reason" id="emotionReason">Esperando sonidos...</span>
       </div>
     </header>
 
-    <main class="main-grid">
-      <!-- Escenario del Gato -->
-      <div class="stage-column">
-        <section class="panel cat-stage-panel">
-          <div class="stage-header">
-            <div class="stage-tags">
-              <span class="chip" id="sourceTag">Fuente: Sin audio</span>
-              <span class="chip" id="reactionReasonTag">Tip: Acaricia al gato o reproduce audio</span>
-            </div>
-            <div class="emotion-quick-info">
-              <span id="catActionText">Observando el entorno...</span>
-            </div>
-          </div>
+    <section class="stage">
+      <canvas id="catCanvas" width="760" height="440"></canvas>
+      <p class="action" id="catActionText">Observando el entorno...</p>
+      <div class="level"><div class="level-fill" id="levelBar"></div></div>
+      <p class="hint" id="statusText">Toca el micrófono para que el gato te escuche</p>
+    </section>
 
-          <div class="canvas-wrap">
-            <canvas id="catCanvas" width="760" height="440"></canvas>
-          </div>
+    <section class="controls">
+      <button id="btnMic" class="btn primary">🎙️ Activar micrófono</button>
+      <label class="btn secondary">
+        🎵 Cargar audio
+        <input type="file" id="audioFileInput" accept="audio/*" hidden />
+      </label>
+    </section>
 
-          <!-- Barra de estado emocional interno -->
-          <div class="mood-meters">
-            <div class="mood-item">
-              <div class="mood-label"><span>Excitación / Arousal</span><span id="arousalVal">15%</span></div>
-              <div class="progress-track"><div class="progress-fill arousal" id="arousalBar"></div></div>
-            </div>
-            <div class="mood-item">
-              <div class="mood-label"><span>Sobresalto / Picos</span><span id="startleVal">0%</span></div>
-              <div class="progress-track"><div class="progress-fill startle" id="startleBar"></div></div>
-            </div>
-            <div class="mood-item">
-              <div class="mood-label"><span>Ánimo / Alegría</span><span id="valenceVal">55%</span></div>
-              <div class="progress-track"><div class="progress-fill valence" id="valenceBar"></div></div>
-            </div>
-            <div class="mood-item">
-              <div class="mood-label"><span>Sueño / Flojera</span><span id="sleepVal">20%</span></div>
-              <div class="progress-track"><div class="progress-fill sleep" id="sleepBar"></div></div>
-            </div>
-          </div>
-        </section>
+    <div class="player hidden" id="filePlayerBox">
+      <span id="fileName" class="file-name"></span>
+      <button id="btnPlayPause" class="btn small">⏸ Pausar</button>
+    </div>
 
-        <!-- Panel DSP: Señal x[n], Framing, Energía E, RMS R, Picos y Espectro -->
-        <section class="panel telemetry-panel">
-          <div class="panel-head-row">
-            <h2>1–3. Señal x[n], Framing, Energía (E / RMS) y Picos</h2>
-            <span class="peak-led" id="peakLed">PICO</span>
-          </div>
-
-          <!-- Parámetros DSP según diagrama Audio Pet -->
-          <div class="dsp-grid">
-            <div class="stat-box">
-              <span class="stat-label">Framing (N / Hop)</span>
-              <strong class="stat-value dsp-val" id="framingReadout">1024 / ~750</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Energy E = &Sigma;x&sup2;[n]</span>
-              <strong class="stat-value dsp-val" id="rawEnergyReadout">0.000</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">RMS R = &radic;(E/N)</span>
-              <strong class="stat-value dsp-val" id="rawRmsReadout">0.000</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Energía (%)</span>
-              <strong class="stat-value" id="energyReadout">0%</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Pico Máximo</span>
-              <strong class="stat-value accent-peak" id="peakReadout">0%</strong>
-            </div>
-            <div class="stat-box">
-              <span class="stat-label">Picos/min</span>
-              <strong class="stat-value" id="peakCountReadout">0</strong>
-            </div>
-          </div>
-
-          <div class="viz-split">
-            <!-- Osciloscopio de entrada x[n] [-1, 1] -->
-            <div class="viz-block">
-              <div class="viz-caption">
-                <span>1. Audio Input x[n] (Amplitud [-1, 1])</span>
-                <span id="sampleRateReadout">48.0 kHz</span>
-              </div>
-              <canvas id="waveCanvas" width="420" height="95"></canvas>
-            </div>
-
-            <!-- Espectro de Frecuencias -->
-            <div class="viz-block">
-              <div class="viz-caption">
-                <span>Espectro (Graves · Medios · Agudos)</span>
-                <span id="dominantBand">Silencio</span>
-              </div>
-              <canvas id="spectrumCanvas" width="420" height="95"></canvas>
-            </div>
-          </div>
-
-          <!-- Gráfica de Energía + Picos + Umbral -->
-          <div class="viz-block">
-            <div class="viz-caption">
-              <span>3. Event Detection: Energía vs Umbral Adaptativo y Picos</span>
-              <span class="legend">
-                <i class="dot dot-energy"></i>Energía
-                <i class="dot dot-thresh"></i>Umbral
-                <i class="dot dot-peak"></i>Pico
-              </span>
-            </div>
-            <canvas id="energyCanvas" width="720" height="115"></canvas>
-          </div>
-
-          <!-- Bandas y Detección Musical -->
-          <div class="bands-row">
-            <div class="band-pill">Graves <strong id="bassVal">0%</strong></div>
-            <div class="band-pill">Medios <strong id="midVal">0%</strong></div>
-            <div class="band-pill">Agudos <strong id="highVal">0%</strong></div>
-          </div>
-          <div class="music-telemetry-row">
-            <span>Detección de Música (Ritmo + Tonalidad)</span>
-            <strong id="musicDetectVal">0%</strong>
-          </div>
-        </section>
-
-        <!-- IA YAMNet (AudioSet) + Entrenador por Carpetas -->
-        <section class="panel ai-bank-panel">
-          <div class="panel-head-row">
-            <h2>IA de Sonido (YAMNet + Entrenador por Carpetas)</h2>
-            <span class="chip" id="aiModeChip">Modo: Acústico</span>
-          </div>
-
-          <div class="ai-split">
-            <!-- Bloque 1: YAMNet Preentrenado -->
-            <div class="ai-card">
-              <div class="ai-card-head">
-                <div>
-                  <strong>1. YAMNet (AudioSet · 521 clases)</strong>
-                  <p class="ai-desc">Reconoce truenos, lluvia, música, aves, timbres y sirenas en vivo.</p>
-                </div>
-                <button id="btnToggleYamnet" class="btn btn-small btn-primary">Activar YAMNet</button>
-              </div>
-              <div class="yamnet-status" id="yamnetStatus">Inactivo — clic para cargar el modelo (requiere internet/localhost)</div>
-              <div class="yamnet-preds" id="yamnetPreds"></div>
-            </div>
-
-            <!-- Bloque 2: Entrenador por Carpetas -->
-            <div class="ai-card">
-              <div class="ai-card-head">
-                <div>
-                  <strong>2. Entrenador con tu Banco de Sonidos</strong>
-                  <p class="ai-desc">Carga carpetas de ESC-50, Freesound o tus propios audios por emoción.</p>
-                </div>
-                <label class="btn btn-small btn-secondary file-btn" title="Selecciona una carpeta con subcarpetas susto, sorpresa, alegria, curiosidad, alerta, flojera">
-                  📁 Cargar Carpeta
-                  <input type="file" id="folderBankInput" webkitdirectory directory multiple hidden />
-                </label>
-              </div>
-
-              <div class="trainer-slots" id="trainerSlots">
-                <label class="slot-pill" data-emotion="baile">💃 Baile (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="susto">⚡ Susto (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="sorpresa">🔔 Sorpresa (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="alegria">🎶 Alegría (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="curiosidad">🐦 Curiosidad (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="alerta">📢 Alerta (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-                <label class="slot-pill" data-emotion="flojera">🌧️ Flojera (<span class="slot-count">0</span>)<input type="file" multiple hidden /></label>
-              </div>
-
-              <div class="trainer-actions">
-                <button id="btnLoadBuiltInBank" class="btn btn-small btn-secondary" title="Genera y entrena 28 muestras sintéticas para las 7 emociones">⚡ Banco Base (28)</button>
-                <button id="btnTrainBank" class="btn btn-small btn-primary" disabled>🧠 Entrenar</button>
-                <button id="btnExportModel" class="btn btn-small btn-ghost" disabled>💾 Exportar</button>
-                <label class="btn btn-small btn-ghost file-btn">
-                  📂 Importar
-                  <input type="file" id="importModelInput" accept=".json,application/json" hidden />
-                </label>
-                <button id="btnClearBank" class="btn btn-small btn-ghost">🗑 Limpiar</button>
-              </div>
-
-              <div class="trainer-status" id="trainerStatus">Pulsa "⚡ Banco Base (28)" o carga audios por emoción/carpeta.</div>
-
-              <div class="external-banks">
-                <span>Bancos gratis:</span>
-                <a href="https://freesound.org/" target="_blank" rel="noopener noreferrer">Freesound</a>
-                <a href="https://github.com/karolpiczak/ESC-50" target="_blank" rel="noopener noreferrer">ESC-50</a>
-                <a href="https://soundeffects.bbc.co.uk/" target="_blank" rel="noopener noreferrer">BBC SFX</a>
-                <a href="https://www.kaggle.com/datasets?search=audio" target="_blank" rel="noopener noreferrer">Kaggle</a>
-              </div>
-            </div>
-          </div>
-        </section>
+    <details class="test">
+      <summary>Probar sonidos</summary>
+      <div class="chips">
+        <button class="chip" data-sfx="dance">💃 Baile</button>
+        <button class="chip" data-sfx="thunder">⚡ Susto</button>
+        <button class="chip" data-sfx="bell">🔔 Sorpresa</button>
+        <button class="chip" data-sfx="happy">🎶 Alegría</button>
+        <button class="chip" data-sfx="chirp">🐦 Curiosidad</button>
+        <button class="chip" data-sfx="siren">🚨 Alerta</button>
+        <button class="chip" data-sfx="lullaby">🌧️ Flojera</button>
       </div>
-
-      <!-- Barra lateral derecha: Calibración arriba (al lado del gato) + Fuentes de Audio -->
-      <aside class="sidebar">
-        <!-- Ajustes de Sensibilidad y Calibración (ubicado al lado del gato) -->
-        <section class="panel tuning-panel">
-          <div class="panel-head-row">
-            <h2>Calibración</h2>
-            <button id="btnCalibrateNoise" class="btn btn-small btn-ghost" title="Mide 1.8s de silencio para limpiar ruido de fondo del micrófono">🎚️ Calibrar Silencio</button>
-          </div>
-
-          <div class="preset-row">
-            <button class="btn-chip preset-btn" data-preset="mic">🎙️ Modo Micrófono</button>
-            <button class="btn-chip preset-btn" data-preset="music">🎵 Modo Música</button>
-            <button class="btn-chip preset-btn" data-preset="startle">⚡ Modo Sustos</button>
-          </div>
-
-          <div class="agc-bar">
-            <label class="agc-toggle">
-              <input type="checkbox" id="chkAutoGain" checked />
-              <span>🔊 Auto-Adecuar Volumen (AGC)</span>
-            </label>
-            <span class="chip agc-readout" id="agcReadout">Auto: 1.0x</span>
-          </div>
-
-          <div class="tuning-sliders-grid">
-            <div class="slider-group">
-              <label>
-                <span>Sensibilidad General</span>
-                <span id="gainVal">1.4x</span>
-              </label>
-              <input type="range" id="gainSlider" min="0.5" max="4.5" step="0.1" value="1.4" />
-            </div>
-            <div class="slider-group">
-              <label>
-                <span>Refuerzo Audio Bajo</span>
-                <span id="lowBoostVal">1.0x</span>
-              </label>
-              <input type="range" id="lowBoostSlider" min="0.5" max="12.0" step="0.5" value="1.0" />
-            </div>
-            <div class="slider-group">
-              <label>
-                <span>Ganancia Micrófono</span>
-                <span id="micBoostVal">3.0x</span>
-              </label>
-              <input type="range" id="micBoostSlider" min="1.0" max="6.0" step="0.2" value="3.0" />
-            </div>
-            <div class="slider-group">
-              <label>
-                <span>Umbral de Picos (Susto)</span>
-                <span id="peakSensVal">Media (0.22)</span>
-              </label>
-              <input type="range" id="peakSensSlider" min="0.08" max="0.45" step="0.01" value="0.22" />
-            </div>
-            <div class="slider-group slider-span-2">
-              <label>
-                <span>Facilidad para Bailar</span>
-                <span id="danceSensVal">1.0x</span>
-              </label>
-              <input type="range" id="danceSensSlider" min="0.7" max="1.6" step="0.05" value="1.0" />
-            </div>
-          </div>
-          <p class="tuning-tip" id="calibrationStatus">Tip: si la música asusta al gato, sube "Umbral de Picos" o usa "Modo Música". Si el mic se oye bajo, sube "Ganancia Micrófono".</p>
-        </section>
-
-        <!-- Fuentes de sonido -->
-        <section class="panel controls-panel">
-          <div class="panel-head-row">
-            <h2>Fuente de Audio</h2>
-            <button id="btnDemoSequence" class="btn btn-small btn-secondary" title="Ejecuta la secuencia del diagrama: Silencio → Voz → Música → Aplauso">▶ Demo Diagrama</button>
-          </div>
-
-          <div class="source-buttons">
-            <button id="btnMic" class="btn btn-primary">
-              <span>🎙️</span> Micrófono en vivo
-            </button>
-            <label class="btn btn-secondary file-btn">
-              <span>🎵</span> Cargar Audio
-              <input type="file" id="audioFileInput" hidden />
-            </label>
-          </div>
-
-          <!-- Reproductor de archivo cargado -->
-          <div class="audio-player hidden" id="filePlayerBox">
-            <div class="file-meta">
-              <span id="fileName" class="file-name">archivo.mp3</span>
-              <span id="timeDisplay" class="time-display">00:00 / 00:00</span>
-            </div>
-            <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" />
-            <div class="player-actions">
-              <button id="btnPlayPause" class="btn btn-small btn-primary">▶ Reproducir</button>
-              <button id="btnStopAudio" class="btn btn-small btn-ghost">⏹ Detener</button>
-            </div>
-          </div>
-
-          <!-- Bancos de Sonidos Integrados (20 efectos y ritmos) -->
-          <div class="soundboard">
-            <div class="section-mini-title">Bancos de sonido integrados (20 sonidos)</div>
-            <div class="bank-tabs" id="bankTabs">
-              <button class="bank-tab active" data-cat="all">Todos</button>
-              <button class="bank-tab" data-cat="baile">💃 Baile</button>
-              <button class="bank-tab" data-cat="susto">⚡ Susto</button>
-              <button class="bank-tab" data-cat="sorpresa">🔔 Sorpresa</button>
-              <button class="bank-tab" data-cat="alegria">🎶 Alegría</button>
-              <button class="bank-tab" data-cat="curiosidad">🐦 Curiosidad</button>
-              <button class="bank-tab" data-cat="alerta">📢 Alerta</button>
-              <button class="bank-tab" data-cat="flojera">🌧️ Flojera</button>
-            </div>
-            <div class="soundboard-grid" id="soundboardGrid">
-              <button class="btn-chip" data-sfx="dance" data-cat="baile">💃 Disco 122 BPM</button>
-              <button class="btn-chip" data-sfx="dance_cumbia" data-cat="baile">🪘 Cumbia 104 BPM</button>
-              <button class="btn-chip" data-sfx="dance_lofi" data-cat="baile">🎧 Lo-Fi Beat 86 BPM</button>
-              <button class="btn-chip" data-sfx="dance_techno" data-cat="baile">⚡ Techno 132 BPM</button>
-
-              <button class="btn-chip" data-sfx="thunder" data-cat="susto">🌩️ Trueno fuerte</button>
-              <button class="btn-chip" data-sfx="glass" data-cat="susto">💥 Vidrio roto</button>
-              <button class="btn-chip" data-sfx="slam" data-cat="susto">🚪 Puertazo seco</button>
-
-              <button class="btn-chip" data-sfx="bell" data-cat="sorpresa">🔔 Timbre puerta</button>
-              <button class="btn-chip" data-sfx="clap" data-cat="sorpresa">👏 Aplauso rápido</button>
-              <button class="btn-chip" data-sfx="ping" data-cat="sorpresa">📱 Notificación</button>
-
-              <button class="btn-chip" data-sfx="happy" data-cat="alegria">🎶 Melodía alegre</button>
-              <button class="btn-chip" data-sfx="purr" data-cat="alegria">😻 Ronroneo</button>
-              <button class="btn-chip" data-sfx="chimes" data-cat="alegria">✨ Campanitas</button>
-
-              <button class="btn-chip" data-sfx="chirp" data-cat="curiosidad">🐦 Pajarito</button>
-              <button class="btn-chip" data-sfx="meow" data-cat="curiosidad">🐱 Maullido</button>
-              <button class="btn-chip" data-sfx="drops" data-cat="curiosidad">💧 Gotitas</button>
-
-              <button class="btn-chip" data-sfx="alarm" data-cat="alerta">📢 Bocina grave</button>
-              <button class="btn-chip" data-sfx="siren" data-cat="alerta">🚨 Sirena</button>
-
-              <button class="btn-chip" data-sfx="lullaby" data-cat="flojera">🌧️ Lluvia suave</button>
-              <button class="btn-chip" data-sfx="clock" data-cat="flojera">🕰️ Reloj lento</button>
-            </div>
-          </div>
-        </section>
-      </aside>
-    </main>
-  </div>
+    </details>
+  </main>
 
   <script src="audio-analyzer.js"></script>
   <script src="yamnet-classifier.js"></script>
-  <script src="sound-trainer.js"></script>
   <script src="cat-state.js"></script>
   <script src="cat-renderer.js"></script>
   <script src="app.js"></script>

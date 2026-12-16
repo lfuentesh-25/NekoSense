@@ -130,7 +130,7 @@ class AudioEngine {
     }
   }
 
-  async startMic() {
+  async startMic(opts = {}) {
     this.stopFile(true);
     this.ensureContext();
 
@@ -142,7 +142,8 @@ class AudioEngine {
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
-        autoGainControl: false
+        autoGainControl: Boolean(opts.autoGainControl),
+        channelCount: 1
       }
     });
 

@@ -11,10 +11,8 @@ Aplicación web interactiva que analiza audio en tiempo real (micrófono, archiv
 - **Alerta (`alerta`)**: orejas hacia atrás y cola agitada ante ruidos graves sostenidos.
 - **Flojera (`flojera`)**: ojos entrecerrados, bostezo y siesta ante silencio prolongado o lluvia suave.
 
-## IA y Bancos de Sonido
-- **MediaPipe YAMNet (AudioSet)**: clasificación en vivo de 521 tipos de sonido en el navegador.
-- **Entrenador por Carpetas / Banco Propio**: carga carpetas de sonidos (ej. ESC-50, Freesound) o usa el **Banco Base (28)** integrado para entrenar un clasificador k-NN local exportable en `.json`.
-- **20 Bancos de Sonido Integrados**: ritmos musicales (Disco, Cumbia, Lo-Fi, Techno) y efectos por emoción.
+## Reconocimiento
+Se calibra solo: detecta celular/laptop, ajusta ganancia, mide el ruido de fondo y usa YAMNet (IA) con el audio normalizado, para que funcione incluso con micrófonos débiles.
 
 - ## Link
 - **https://lfuentesh-25.github.io/NekoSense/**
