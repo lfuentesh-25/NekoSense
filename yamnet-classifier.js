@@ -17,14 +17,8 @@ class YamnetAudioClassifier {
         keywords: [
           "thunder", "explosion", "gunshot", "fireworks", "shatter", "glass",
           "bang", "slam", "crash", "scream", "shout", "bark", "growl", "roar",
-          "boom", "gunfire", "smash", "clap", "applause", "finger snapping"
-        ]
-      },
-      {
-        emotion: "sorpresa",
-        keywords: [
-          "doorbell", "bell", "ringtone", "knock", "whistle", "alarm clock",
-          "ding", "chime", "telephone", "pop", "snap", "cough", "sneeze"
+          "boom", "gunfire", "smash", "clap", "applause", "finger snapping",
+          "siren", "car horn", "honk", "air horn", "alarm"
         ]
       },
       {
@@ -49,15 +43,9 @@ class YamnetAudioClassifier {
         keywords: [
           "bird", "chirp", "tweet", "meow", "cat", "speech", "whisper",
           "typing", "keyboard", "water tap", "faucet", "rustle", "cricket",
-          "frog", "footsteps", "keys", "zipper", "mouse"
-        ]
-      },
-      {
-        emotion: "alerta",
-        keywords: [
-          "siren", "car horn", "honk", "vacuum", "hair dryer", "drill",
-          "sawing", "engine", "motorcycle", "truck", "traffic", "buzzer",
-          "alarm", "air horn", "chainsaw", "blender"
+          "frog", "footsteps", "keys", "zipper", "mouse",
+          "doorbell", "bell", "ringtone", "knock", "whistle", "ding", "chime",
+          "telephone", "vacuum", "hair dryer", "drill", "engine", "traffic"
         ]
       },
       {
@@ -140,10 +128,8 @@ class YamnetAudioClassifier {
       const emotionScores = {
         baile: 0,
         susto: 0,
-        sorpresa: 0,
         alegria: 0,
         curiosidad: 0,
-        alerta: 0,
         flojera: 0
       };
 

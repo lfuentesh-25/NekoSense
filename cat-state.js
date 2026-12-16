@@ -99,9 +99,9 @@ class CatEmotionEngine {
 
   poke() {
     const now = performance.now();
-    this.startle = Math.max(this.startle, 0.5);
+    this.startle = Math.max(this.startle, 0.7);
     this.sleepiness = 0;
-    this.emotion = "sorpresa";
+    this.emotion = "susto";
     this.reason = "Toque inesperado en el gato";
     this.holdUntil = now + 950;
     this.lastSoundTime = now;
@@ -343,12 +343,9 @@ class CatEmotionEngine {
       } else if (seqReady) {
         const aiEmo = yam && yam.bestScore >= 0.30 ? yam.bestEmotion : null;
 
-        if (this.annoyance > 0.45) {
-          next = "alerta";
-          why = `Graves intensos sostenidos (${Math.round(seqAvgBass * 100)}%)`;
-        } else if (bank && bank.emotion && bank.emotion !== "baile" && bank.confidence >= 0.56) {
-          next = bank.emotion;
-          why = `Entrenador: ${bank.emotion} (${Math.round(bank.confidence * 100)}%)`;
+        if (bank && bank.emotion && bank.emotion !== "baile" && bank.confidence >= 0.56) {
+          next = bank.emotion === "alerta" ? "curiosidad" : bank.emotion;
+          why = `Entrenador: ${next} (${Math.round(bank.confidence * 100)}%)`;
         } else if (
           seqAvgEnergy < 0.16 &&
           seqAvgBass >= seqAvgHigh * 0.85 &&
@@ -357,7 +354,7 @@ class CatEmotionEngine {
         ) {
           next = "flojera";
           why = "Sonido suave y constante → relajado";
-        } else if (aiEmo === "alerta" || aiEmo === "alegria" || aiEmo === "flojera") {
+        } else if (aiEmo === "alegria" || aiEmo === "flojera") {
           next = aiEmo;
           why = `IA: ${yam.topLabel || aiEmo} (${Math.round(yam.bestScore * 100)}%)`;
         } else if (this.level >= 0.56 && seqAvgTonality >= 0.34) {
@@ -367,14 +364,16 @@ class CatEmotionEngine {
           next = "curiosidad";
           why = speechByAI
             ? "Escucha voz en la secuencia (atento)"
-            : `Escuchando secuencia 1.2s (${Math.round(seqAvgEnergy * 100)}% energía)`;
+            : this.annoyance > 0.45
+              ? `Sonido grave intenso (${Math.round(seqAvgBass * 100)}%)`
+              : `Escuchando secuencia 1.2s (${Math.round(seqAvgEnergy * 100)}% energía)`;
         }
       }
 
-      const urgent = next === "baile" || next === "alerta";
+      const urgent = next === "baile";
       if (next === this.emotion) {
         this.reason = why;
-      } else if (urgent || nowMs >= this.stateStableUntil || this.emotion === "susto" || this.emotion === "sorpresa") {
+      } else if (urgent || nowMs >= this.stateStableUntil || this.emotion === "susto") {
         this.emotion = next;
         this.reason = why;
         // Estabilidad de 1.1s para evitar parpadeos en micrófono de celular

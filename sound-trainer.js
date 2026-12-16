@@ -7,8 +7,8 @@
  */
 class SoundBankTrainer {
   constructor() {
-    this.emotions = ["baile", "susto", "curiosidad", "alerta", "flojera"];
-    this.samples = { baile: [], susto: [], curiosidad: [], alerta: [], flojera: [] };
+    this.emotions = ["baile", "susto", "curiosidad", "alegria", "flojera"];
+    this.samples = { baile: [], susto: [], curiosidad: [], alegria: [], flojera: [] };
     this.model = null;
     this.lastPrediction = null;
     this.lastPredictedAt = 0;
@@ -89,9 +89,9 @@ class SoundBankTrainer {
         (t) => ((t % 0.55) < 0.3 ? (Math.sin(2 * Math.PI * 240 * t) + Math.sin(2 * Math.PI * 480 * t) * 0.5) * 0.16 : 0.006),
         (t) => (Math.sin(2 * Math.PI * (1400 + Math.sin(t * 14) * 300) * t) * 0.14 * ((t % 0.5) < 0.2 ? 1 : 0.1))
       ],
-      alerta: [
-        (t) => Math.sin(2 * Math.PI * (520 + Math.sin(t * 4) * 180) * t) * 0.45,
-        (t) => (Math.sin(2 * Math.PI * 110 * t) + (Math.random() * 2 - 1) * 0.35) * 0.5
+      alegria: [
+        (t) => (Math.sin(2 * Math.PI * 523 * t) + Math.sin(2 * Math.PI * 659 * t) * 0.6) * 0.25,
+        (t) => Math.sin(2 * Math.PI * 392 * t) * 0.22 * (0.6 + 0.4 * Math.sin(t * 6))
       ],
       flojera: [
         (t) => (Math.random() * 2 - 1) * 0.04,
