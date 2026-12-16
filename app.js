@@ -1,7 +1,7 @@
-/**
- * NekoSense (versión simple): micrófono + archivo + sonidos de prueba.
+﻿/**
+ * NekoSense (versiÃ³n simple): micrÃ³fono + archivo + sonidos de prueba.
  * Todo se calibra solo: detecta si es celular o laptop, ajusta ganancia,
- * mide el ruido de fondo y carga la IA (YAMNet) automáticamente.
+ * mide el ruido de fondo y carga la IA (YAMNet) automÃ¡ticamente.
  */
 (() => {
   const audio = new AudioEngine();
@@ -12,8 +12,6 @@
   let peakLedUntil = 0;
 
   const $ = (id) => document.getElementById(id);
-  const visualizer = new AudioVisualizer($("energyCanvas"), $("spectrumCanvas"), $("waveCanvas"));
-  let peakLedUntil = 0;
   const btnMic = $("btnMic");
   const statusText = $("statusText");
   const levelBar = $("levelBar");
@@ -21,12 +19,12 @@
   const btnPlayPause = $("btnPlayPause");
   const catCanvas = $("catCanvas");
 
-  // --- Perfil automático según dispositivo ---
+  // --- Perfil automÃ¡tico segÃºn dispositivo ---
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
   const profile = isMobile
     ? { micBoost: 2.0, sensitivity: 1.4, peak: 0.20, autoGainControl: false }
-    // Micrófono de laptop: capta poco -> más ganancia + AGC del navegador
+    // MicrÃ³fono de laptop: capta poco -> mÃ¡s ganancia + AGC del navegador
     : { micBoost: 5.0, sensitivity: 2.2, peak: 0.16, autoGainControl: true };
   audio.setMicBoost(profile.micBoost);
   audio.sensitivity = profile.sensitivity;
@@ -38,22 +36,22 @@
   function ensureAI() {
     if (yamnetTried) return;
     yamnetTried = true;
-    yamnet.load().catch(() => { /* sin internet: queda el análisis acústico */ });
+    yamnet.load().catch(() => { /* sin internet: queda el anÃ¡lisis acÃºstico */ });
   }
 
   function setStatus(t) { statusText.textContent = t; }
 
   function setMicActive(active) {
     btnMic.classList.toggle("active", active);
-    btnMic.textContent = active ? "⏹ Detener micrófono" : "🎙️ Activar micrófono";
+    btnMic.textContent = active ? "â¹ Detener micrÃ³fono" : "ðŸŽ™ï¸ Activar micrÃ³fono";
   }
 
-  // --- Micrófono ---
+  // --- MicrÃ³fono ---
   btnMic.addEventListener("click", async () => {
     if (audio.sourceMode === "mic") {
       audio.stopMic();
       setMicActive(false);
-      setStatus("Micrófono apagado");
+      setStatus("MicrÃ³fono apagado");
       return;
     }
     try {
@@ -61,13 +59,13 @@
       filePlayerBox.classList.add("hidden");
       setMicActive(true);
       ensureAI();
-      setStatus("Calibrando ruido de fondo (1.5 s, haz silencio)…");
+      setStatus("Calibrando ruido de fondo (1.5 s, haz silencio)â€¦");
       audio.startNoiseCalibration(1500, () => {
-        setStatus("🎧 Escuchando… habla, aplaude o pon música");
+        setStatus("ðŸŽ§ Escuchandoâ€¦ habla, aplaude o pon mÃºsica");
       });
     } catch (err) {
       setMicActive(false);
-      setStatus("No se pudo usar el micrófono: " + err.message);
+      setStatus("No se pudo usar el micrÃ³fono: " + err.message);
     }
   });
 
@@ -81,7 +79,7 @@
       $("fileName").textContent = file.name;
       filePlayerBox.classList.remove("hidden");
       audio.playFile(0);
-      btnPlayPause.textContent = "⏸ Pausar";
+      btnPlayPause.textContent = "â¸ Pausar";
       ensureAI();
       setStatus("Reproduciendo: " + file.name);
     } catch (err) {
@@ -97,14 +95,14 @@
     e.preventDefault();
     handleAudioFile(e.dataTransfer?.files?.[0]);
   });
-  audio.onFileEnded = () => { btnPlayPause.textContent = "▶ Reproducir"; };
+  audio.onFileEnded = () => { btnPlayPause.textContent = "â–¶ Reproducir"; };
   btnPlayPause.addEventListener("click", () => {
     if (audio.isPlayingFile) {
       audio.pauseFile();
-      btnPlayPause.textContent = "▶ Reproducir";
+      btnPlayPause.textContent = "â–¶ Reproducir";
     } else {
       audio.playFile();
-      btnPlayPause.textContent = "⏸ Pausar";
+      btnPlayPause.textContent = "â¸ Pausar";
     }
   });
 
@@ -119,7 +117,7 @@
     });
   });
 
-  // --- Interacción con el gato (mouse y tacto) ---
+  // --- InteracciÃ³n con el gato (mouse y tacto) ---
   function catPoint(e) {
     const r = catCanvas.getBoundingClientRect();
     const p = e.touches ? e.touches[0] : e;
@@ -137,7 +135,7 @@
   }, { passive: true });
   catCanvas.addEventListener("click", (e) => { if (onCat(catPoint(e))) catState.poke(); });
 
-  // --- Normaliza la ventana para YAMNet (clave para micrófonos débiles) ---
+  // --- Normaliza la ventana para YAMNet (clave para micrÃ³fonos dÃ©biles) ---
   function normalizeForAI(samples) {
     let sum = 0;
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
