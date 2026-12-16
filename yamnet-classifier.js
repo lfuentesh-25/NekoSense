@@ -17,15 +17,14 @@ class YamnetAudioClassifier {
         keywords: [
           "thunder", "explosion", "gunshot", "fireworks", "shatter", "glass",
           "bang", "slam", "crash", "scream", "shout", "bark", "growl", "roar",
-          "boom", "gunfire", "smash"
+          "boom", "gunfire", "smash", "clap", "applause", "finger snapping"
         ]
       },
       {
         emotion: "sorpresa",
         keywords: [
-          "doorbell", "bell", "ringtone", "knock", "clap", "applause",
-          "finger snapping", "whistle", "alarm clock", "ding", "chime",
-          "telephone", "pop", "snap", "cough", "sneeze"
+          "doorbell", "bell", "ringtone", "knock", "whistle", "alarm clock",
+          "ding", "chime", "telephone", "pop", "snap", "cough", "sneeze"
         ]
       },
       {

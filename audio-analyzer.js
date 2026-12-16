@@ -963,13 +963,13 @@ class AudioEngine {
       this.micAgcGain = this.micAgcGain * 0.94 + targetAgc * 0.06;
       this.autoGainFactor = this.micAgcGain * this.lowAudioBoost;
     } else if (this.sourceMode === "file") {
-      // fileAnalysisGainNode ya preamplifica la señal en Web Audio; aquí ajustamos fino sin duplicar
+      // fileAnalysisGainNode ya preamplifica el archivo a ~0.15 RMS; solo ajuste fino suave
       if (this.autoGainEnabled && effectiveRms > 0.004) {
-        const alpha = effectiveRms > this.activeRmsTracker ? 0.06 : 0.012;
+        const alpha = effectiveRms > this.activeRmsTracker ? 0.05 : 0.012;
         this.activeRmsTracker = this.activeRmsTracker * (1 - alpha) + effectiveRms * alpha;
       }
       const fineAgc = this.autoGainEnabled
-        ? Math.min(4.0, Math.max(0.65, 0.14 / Math.max(0.02, this.activeRmsTracker)))
+        ? Math.min(1.45, Math.max(0.70, 0.15 / Math.max(0.04, this.activeRmsTracker)))
         : 1.0;
       this.autoGainFactor = fineAgc;
     } else {
@@ -982,7 +982,9 @@ class AudioEngine {
         : this.sourceMode === "mic"
           ? this.micAgcGain * this.lowAudioBoost
           : this.lowAudioBoost;
-    const rawScaled = effectiveRms * this.sensitivity * 2.0 * sourceNorm;
+    // La sensibilidad extra es para micrófonos débiles; los archivos ya vienen normalizados
+    const activeSens = this.sourceMode === "file" ? 1.15 : this.sensitivity;
+    const rawScaled = effectiveRms * activeSens * 2.0 * sourceNorm;
     // Compresión suave (soft-knee) para que música fuerte no sature en 100%
     const instantEnergy = Math.min(1.05, rawScaled / (1 + rawScaled * 0.42));
 

@@ -1,7 +1,13 @@
 /**
  * Máquina de estados emocionales felinos:
- * Traduce métricas acústicas (energía, picos repentinos, graves/medios/agudos, silencio)
- * e interacciones táctiles en emociones realistas de gato con decaimiento natural.
+ * Analiza una ventana deslizante de secuencia (~1.2 segundos) para estabilizar
+ * las reacciones en celular y laptop, evitando saltos erráticos.
+ * - Silencio prolongado -> Flojera (duerme)
+ * - Voz / sonido moderado -> Curiosidad (atento)
+ * - Música (carpeta entrenada + YAMNet + secuencia rítmica/tonal >= 1s) -> Baile
+ * - Energía alta melódica / caricias -> Alegría
+ * - Aplauso / pico súbito (fuera de música) -> ¡Susto! directo
+ * - Graves intensos sostenidos sin música -> Alerta / Fastidio
  */
 const EMOTION_META = {
   baile: {
@@ -38,14 +44,6 @@ const EMOTION_META = {
   }
 };
 
-/**
- * Motor de comportamiento (mapeo del diagrama "Audio Pet"):
- *   Silencio  -> duerme (flojera)
- *   Voz / energía media -> atento (curiosidad)
- *   Música con ritmo    -> baila
- *   Energía alta        -> celebra (alegría)
- *   Aplauso / pico      -> sorpresa con destellos (o susto si es muy fuerte)
- */
 class CatEmotionEngine {
   constructor() {
     this.emotion = "calma";
@@ -56,7 +54,7 @@ class CatEmotionEngine {
     this.valence = 0.55;
     this.sleepiness = 0.0;
 
-    this.holdUntil = 0;          // retención de eventos (susto / aplauso)
+    this.holdUntil = 0;
     this.stateStableUntil = 0;
     this.lastSoundTime = performance.now();
     this.recentBeatPulse = 0;
@@ -67,13 +65,13 @@ class CatEmotionEngine {
     this.danceSensitivity = 1.0;
     this.musicConfirmMs = 0;
     this.musicHoldUntil = 0;
-    this.level = 0;              // energía suavizada
+    this.level = 0;
+    this.slowLevel = 0;
     this.annoyance = 0;
-    this.slowLevel = 0;          // nivel de fondo (~1 s)
-    this.activeRing = [];        // continuidad del sonido (~1.5 s)
-    this.tonEma = 0;
     this.lastFright = -1e9;
-    this.lastClap = -1e9;
+
+    // Ventana deslizante de secuencia de 1.2 segundos
+    this.seqWindow = [];
   }
 
   pet() {
@@ -98,11 +96,12 @@ class CatEmotionEngine {
     const {
       energy = 0, instantEnergy = 0, isPeak = false, peakIntensity = 0, delta = 0,
       fileIsMusic = false, suppressStartle = false,
-      bass = 0, mid = 0, high = 0, centroid = 0,
+      bass = 0, mid = 0, high = 0,
       tonality = 0, rhythmScore = 0, isBeat = false, bpm = 0, musicConfidence = 0
     } = metrics;
     const dt = Math.min(0.1, Math.max(0.001, dtSec));
     const yam = aiContext?.yamnet || null;
+    const bank = aiContext?.bank || null;
 
     // Pulso visual de ritmo
     this.recentBeatPulse = Math.max(0, this.recentBeatPulse - dt * 3.8);
@@ -110,140 +109,237 @@ class CatEmotionEngine {
       this.recentBeatPulse = Math.min(1, Math.max(this.recentBeatPulse, isBeat ? 0.85 : 0.4 + peakIntensity * 0.6));
     }
 
-    // Energía suavizada
-    const backgroundBefore = this.slowLevel;
-    this.level += (energy - this.level) * Math.min(1, dt * 7);
-    this.slowLevel += (energy - this.slowLevel) * Math.min(1, dt * 1.2);
-    this.tonEma += (tonality - this.tonEma) * Math.min(1, dt * 0.8);
-    this.activeRing.push(energy > 0.06 ? 1 : 0);
-    if (this.activeRing.length > 90) this.activeRing.shift();
-    const continuity = this.activeRing.length >= 60
-      ? this.activeRing.reduce((a, b) => a + b, 0) / this.activeRing.length : 0;
-    const isQuiet = energy < 0.05 && this.level < 0.06;
-    if (!isQuiet) this.lastSoundTime = nowMs;
+    // 1. Actualizar ventana deslizante de secuencia (1.2 segundos)
+    this.seqWindow.push({
+      t: nowMs,
+      energy,
+      instantEnergy,
+      bass,
+      mid,
+      high,
+      tonality,
+      rhythmScore,
+      musicConfidence
+    });
+    while (this.seqWindow.length > 1 && nowMs - this.seqWindow[0].t > 1200) {
+      this.seqWindow.shift();
+    }
 
-    // ---- Evidencia musical (acústica + IA) ----
+    const n = this.seqWindow.length;
+    let sumE = 0, maxE = 0, activeCount = 0, sumTon = 0, sumRhy = 0, sumMc = 0;
+    let sumBass = 0, sumMid = 0, sumHigh = 0;
+    for (let i = 0; i < n; i++) {
+      const f = this.seqWindow[i];
+      sumE += f.energy;
+      if (f.instantEnergy > maxE) maxE = f.instantEnergy;
+      if (f.energy > 0.05) activeCount++;
+      sumTon += f.tonality;
+      sumRhy += f.rhythmScore;
+      sumMc += f.musicConfidence;
+      sumBass += f.bass;
+      sumMid += f.mid;
+      sumHigh += f.high;
+    }
+    const seqAvgEnergy = sumE / n;
+    const seqActiveRatio = activeCount / n;
+    const seqAvgTonality = sumTon / n;
+    const seqAvgRhythm = sumRhy / n;
+    const seqAvgMusicConf = sumMc / n;
+    const seqAvgBass = sumBass / n;
+    const seqAvgHigh = sumHigh / n;
+    const seqSpanMs = n > 1 ? this.seqWindow[n - 1].t - this.seqWindow[0].t : 0;
+
+    const backgroundBefore = this.slowLevel;
+    this.level += (seqAvgEnergy - this.level) * Math.min(1, dt * 5);
+    this.slowLevel += (energy - this.slowLevel) * Math.min(1, dt * 1.1);
+
+    const isQuiet = seqAvgEnergy < 0.05 && seqActiveRatio < 0.25;
+    if (!isQuiet && energy > 0.05) this.lastSoundTime = nowMs;
+
+    // 2. Evidencia musical sobre la secuencia de 1.2s (Carpeta Entrenada + YAMNet + Acústica)
     const yamMusic = yam?.musicScore || 0;
     const yamSpeech = yam?.categories?.find((c) => c.name.toLowerCase().includes("speech"))?.score || 0;
-    let ev = musicConfidence * this.danceSensitivity;
-    if (fileIsMusic && tonality > 0.3 && energy > 0.1) {
-      ev = Math.max(ev, Math.min(1, (tonality * 0.65 + rhythmScore * 0.35 + 0.14) * this.danceSensitivity));
-    }
-    if (yamMusic >= 0.15) ev = Math.max(ev, Math.min(1, yamMusic * 1.5 + tonality * 0.2));
-    else if (yamSpeech > 0.35 && yamMusic < 0.12) ev *= 0.3;
+    const speechByAI = yamSpeech > Math.max(0.28, yamMusic * 1.5);
+    const musicTrained = bank && bank.emotion === "baile" && bank.confidence >= 0.48;
 
-    // Música sostenida: sonido continuo (sin pausas de voz) y con tonos/armonía
-    const speechByAI = yamSpeech > Math.max(0.3, yamMusic * 1.5);
-    const sustainedMusic = continuity > 0.9 && this.tonEma > 0.34 && this.level > 0.08 && !speechByAI;
-    if (sustainedMusic) ev = Math.max(ev, 0.6);
+    let ev = Math.max(musicConfidence, seqAvgMusicConf) * this.danceSensitivity;
+    if (musicTrained) {
+      ev = Math.max(ev, Math.min(1, bank.confidence * 1.15));
+    }
+    if (yamMusic >= 0.14 && !speechByAI) {
+      ev = Math.max(ev, Math.min(1, yamMusic * 1.5 + seqAvgTonality * 0.2));
+    } else if (speechByAI) {
+      ev *= 0.28;
+    }
+
+    // Secuencia continua con tonalidad/ritmo (evita falsos positivos de voz con pausas)
+    const seqMusic =
+      !speechByAI &&
+      seqAvgEnergy >= 0.065 &&
+      (
+        seqAvgMusicConf >= 0.22 ||
+        (seqAvgRhythm >= 0.20 && seqAvgTonality >= 0.22) ||
+        (seqActiveRatio >= 0.82 && seqAvgTonality >= 0.28)
+      );
+
+    if (seqMusic) ev = Math.max(ev, 0.58);
+    if (fileIsMusic && seqAvgEnergy >= 0.07 && !speechByAI) {
+      ev = Math.max(ev, 0.62);
+    }
+
     const confirmed =
-      sustainedMusic || rhythmScore >= 0.2 || yamMusic >= 0.15 || fileIsMusic || musicConfidence >= 0.25;
-    if (!confirmed) ev = Math.min(0.24, ev);
+      musicTrained || seqMusic || yamMusic >= 0.14 || fileIsMusic || seqAvgRhythm >= 0.20;
+    if (!confirmed) ev = Math.min(0.22, ev);
 
     if (isQuiet) {
-      this.danceEvidence = Math.max(0, this.danceEvidence - dt * 1.2);
+      this.danceEvidence = Math.max(0, this.danceEvidence - dt * 1.1);
     } else {
-      const rate = ev > this.danceEvidence ? dt * 1.6 : dt * 0.5;
+      const rate = ev > this.danceEvidence ? dt * 1.5 : dt * 0.45;
       this.danceEvidence = Math.min(1, this.danceEvidence * (1 - rate) + ev * rate);
     }
 
-    if (ev >= 0.42 && energy >= 0.07 && !isQuiet) {
-      this.musicConfirmMs = Math.min(1500, this.musicConfirmMs + dt * 1000);
+    // Confirmación de secuencia >= 1.0 segundo antes de activar baile
+    if (confirmed && ev >= 0.40 && seqAvgEnergy >= 0.065 && !isQuiet) {
+      this.musicConfirmMs = Math.min(1600, this.musicConfirmMs + dt * 1000);
     } else {
-      this.musicConfirmMs = Math.max(0, this.musicConfirmMs - dt * 1500);
+      this.musicConfirmMs = Math.max(0, this.musicConfirmMs - dt * 1100);
     }
-    const musicOn = this.musicConfirmMs >= 700 && this.danceEvidence >= 0.38;
-    if (musicOn) this.musicHoldUntil = nowMs + 1800;
-    else if (this.emotion === "baile" && this.danceEvidence >= 0.22 && !isQuiet) {
-      this.musicHoldUntil = Math.max(this.musicHoldUntil, nowMs + 1000);
+
+    const musicOn = this.musicConfirmMs >= 1000 && this.danceEvidence >= 0.36;
+    if (musicOn) {
+      this.musicHoldUntil = nowMs + 2200;
+    } else if (this.emotion === "baile" && this.danceEvidence >= 0.22 && !isQuiet) {
+      this.musicHoldUntil = Math.max(this.musicHoldUntil, nowMs + 1200);
     }
-    if (isQuiet) this.musicHoldUntil = Math.min(this.musicHoldUntil, nowMs + 300);
+    if (isQuiet) {
+      this.musicHoldUntil = Math.min(this.musicHoldUntil, nowMs + 350);
+    }
+
     const wantsDance = musicOn || nowMs < this.musicHoldUntil;
+    const inMusic =
+      this.emotion === "baile" ||
+      wantsDance ||
+      musicTrained ||
+      yamMusic >= 0.14 ||
+      (seqActiveRatio >= 0.78 && seqAvgTonality >= 0.30);
 
     const activeBpm = bpm >= 60 && bpm <= 190 ? bpm : 118;
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
 
-    // ---- Evento: aplauso / pico súbito ----
-    const inGroove = this.emotion === "baile" || wantsDance || sustainedMusic || this.danceEvidence > 0.4;
-    if (isPeak && !suppressStartle) {
-      this.lastSoundTime = nowMs;
-      // Susto: golpe muy fuerte que sale del silencio (no dentro de música, voz o ruido continuo)
-      const fromQuiet = backgroundBefore < 0.12;
-      const veryLoud = peakIntensity > 0.92 && delta > 0.4 && tonality < 0.3 && fromQuiet &&
-        nowMs - this.lastFright > 4000;
-      if (veryLoud && !inGroove) {
-        this.startle = 1;
-        this.emotion = "susto";
-        this.reason = `Pico muy fuerte (${Math.round(instantEnergy * 100)}%) → ¡Susto!`;
-        this.holdUntil = nowMs + 1600;
+    // 3. Reacción directa a Aplauso / Pico súbito -> ¡Susto! (NUNCA durante música)
+    if (isPeak && !suppressStartle && !inMusic && nowMs - this.lastFright > 1500) {
+      const isClapOrBang =
+        (peakIntensity >= 0.24 && delta >= 0.10) ||
+        (instantEnergy >= 0.36 && delta >= 0.14 && backgroundBefore < 0.22);
+
+      if (isClapOrBang) {
+        this.lastSoundTime = nowMs;
         this.lastFright = nowMs;
+        this.startle = 1.0;
         this.sleepiness = 0;
-      } else if (!inGroove && backgroundBefore < 0.2 && peakIntensity > 0.3 && nowMs - this.lastClap > 1200) {
-        this.lastClap = nowMs;
-        this.startle = Math.max(this.startle, 0.5 + peakIntensity * 0.4);
-        if (this.emotion !== "susto" || nowMs > this.holdUntil) {
-          this.emotion = "sorpresa";
-          this.reason = `Aplauso / pico detectado (${Math.round(instantEnergy * 100)}%)`;
-          this.holdUntil = nowMs + 1100;
-        }
-        this.sleepiness = 0;
+        this.emotion = "susto";
+        this.reason = `Aplauso / pico súbito (${Math.round(instantEnergy * 100)}%) → ¡Susto!`;
+        this.holdUntil = nowMs + 1600;
       }
     }
 
+    // Si entrenado / YAMNet detecta susto directo (ej. archivo de aplausos o trueno)
+    if (!inMusic && nowMs >= this.holdUntil && nowMs - this.lastFright > 2200) {
+      const aiSusto =
+        (bank && bank.emotion === "susto" && bank.confidence >= 0.58) ||
+        (yam && yam.bestEmotion === "susto" && yam.bestScore >= 0.28);
+      if (aiSusto && seqAvgEnergy > 0.08) {
+        this.lastFright = nowMs;
+        this.startle = 0.95;
+        this.sleepiness = 0;
+        this.emotion = "susto";
+        this.reason = "Aplauso / golpe detectado → ¡Susto!";
+        this.holdUntil = nowMs + 1500;
+      }
+    }
+
+    // 4. Evolución de ánimo interno
     this.startle = Math.max(0, this.startle - dt * 0.5);
     this.arousal += (Math.min(0.95, 0.12 + this.level * 1.2) - this.arousal) * Math.min(1, dt * 3);
     if (isQuiet) {
       const silenceSec = (nowMs - this.lastSoundTime) / 1000;
-      if (silenceSec > 1.2) this.sleepiness = Math.min(1, this.sleepiness + dt * 0.5);
+      if (silenceSec > 1.4) this.sleepiness = Math.min(1, this.sleepiness + dt * 0.45);
     } else {
-      this.sleepiness = Math.max(0, this.sleepiness - dt * 1.2);
+      this.sleepiness = Math.max(0, this.sleepiness - dt * 1.1);
     }
-    const harsh = energy >= 0.5 && bass > 0.42 && !wantsDance && rhythmScore < 0.38 && musicConfidence < 0.38;
-    this.annoyance = harsh ? Math.min(1, this.annoyance + dt * 0.6) : Math.max(0, this.annoyance - dt * 0.4);
+
+    const harsh =
+      seqAvgEnergy >= 0.52 &&
+      seqAvgBass > 0.42 &&
+      !inMusic &&
+      seqAvgRhythm < 0.32;
+    this.annoyance = harsh
+      ? Math.min(1, this.annoyance + dt * 0.6)
+      : Math.max(0, this.annoyance - dt * 0.45);
     this.valence += ((wantsDance ? 0.9 : 0.55) - this.valence) * dt * 0.8;
 
-    // ---- Elección de la emoción base ----
+    // 5. Decisión de emoción basada en la secuencia de 1.2s
     if (nowMs < this.petBoostUntil && this.startle < 0.35) {
       this.emotion = "alegria";
       this.reason = "Acariciado → ronroneando feliz";
     } else if (nowMs >= this.holdUntil) {
-      let next = "calma";
-      let why = "Esperando sonidos...";
-      const aiEmo = yam && yam.bestScore >= 0.3 ? yam.bestEmotion : null;
+      let next = this.emotion;
+      let why = this.reason;
+
+      // Esperar al menos 0.9s de secuencia para reacciones continuas (excepto si ya está en calma/flojera)
+      const seqReady = seqSpanMs >= 900 || isQuiet;
 
       if (wantsDance) {
         next = "baile";
-        why = `Música con ritmo (${activeBpm} BPM · ${Math.round(this.danceEvidence * 100)}% seguridad)`;
+        const srcTag = musicTrained ? "Carpeta musical" : yamMusic >= 0.14 ? "IA" : "Secuencia";
+        why = `Música detectada (${srcTag} · ${activeBpm} BPM)`;
       } else if (isQuiet) {
-        if (this.sleepiness > 0.55) { next = "flojera"; why = "Silencio → se durmió"; }
-        else { next = "calma"; why = "Silencio, esperando…"; }
-      } else if (this.annoyance > 0.45) {
-        next = "alerta";
-        why = `Ruido grave fuerte sostenido (${Math.round(bass * 100)}% graves)`;
-      } else if (this.level >= 0.55) {
-        next = "alegria";
-        why = `Energía alta (${Math.round(this.level * 100)}%) → celebra`;
-      } else if (aiEmo === "flojera" || (energy < 0.17 && bass >= high * 0.8 && this.level < 0.17 && rhythmScore < 0.3)) {
-        next = "flojera";
-        why = "Sonido suave y constante → relajado";
-      } else if (aiEmo === "alerta" || aiEmo === "alegria") {
-        next = aiEmo;
-        why = `IA: ${yam.topLabel || aiEmo} (${Math.round(yam.bestScore * 100)}%)`;
-      } else if (this.level >= 0.30 && (tonality >= 0.5 || rhythmScore >= 0.3)) {
-        next = "alegria";
-        why = `Melodía animada (${Math.round(this.level * 100)}% energía)`;
-      } else {
-        next = "curiosidad";
-        why = yamSpeech > 0.3 ? "Escucha una voz (energía media)" : `Escuchando (energía media ${Math.round(this.level * 100)}%)`;
+        if (this.sleepiness > 0.55) {
+          next = "flojera";
+          why = "Silencio → se durmió";
+        } else {
+          next = "calma";
+          why = "Silencio, observando secuencia…";
+        }
+      } else if (seqReady) {
+        const aiEmo = yam && yam.bestScore >= 0.30 ? yam.bestEmotion : null;
+
+        if (this.annoyance > 0.45) {
+          next = "alerta";
+          why = `Graves intensos sostenidos (${Math.round(seqAvgBass * 100)}%)`;
+        } else if (bank && bank.emotion && bank.emotion !== "baile" && bank.confidence >= 0.56) {
+          next = bank.emotion;
+          why = `Entrenador: ${bank.emotion} (${Math.round(bank.confidence * 100)}%)`;
+        } else if (
+          seqAvgEnergy < 0.16 &&
+          seqAvgBass >= seqAvgHigh * 0.85 &&
+          seqActiveRatio >= 0.70 &&
+          seqAvgRhythm < 0.25
+        ) {
+          next = "flojera";
+          why = "Sonido suave y constante → relajado";
+        } else if (aiEmo === "alerta" || aiEmo === "alegria" || aiEmo === "flojera") {
+          next = aiEmo;
+          why = `IA: ${yam.topLabel || aiEmo} (${Math.round(yam.bestScore * 100)}%)`;
+        } else if (this.level >= 0.56 && seqAvgTonality >= 0.34) {
+          next = "alegria";
+          why = `Energía alta melódica (${Math.round(this.level * 100)}%) → celebra`;
+        } else {
+          next = "curiosidad";
+          why = speechByAI
+            ? "Escucha voz en la secuencia (atento)"
+            : `Escuchando secuencia 1.2s (${Math.round(seqAvgEnergy * 100)}% energía)`;
+        }
       }
 
       const urgent = next === "baile" || next === "alerta";
       if (next === this.emotion) {
         this.reason = why;
-      } else if (urgent || nowMs >= this.stateStableUntil || this.emotion === "sorpresa" || this.emotion === "susto") {
+      } else if (urgent || nowMs >= this.stateStableUntil || this.emotion === "susto" || this.emotion === "sorpresa") {
         this.emotion = next;
         this.reason = why;
-        this.stateStableUntil = nowMs + 600;
+        // Estabilidad de 1.1s para evitar parpadeos en micrófono de celular
+        this.stateStableUntil = nowMs + 1100;
       }
     }
 
@@ -258,7 +354,7 @@ class CatEmotionEngine {
       beatPulse: this.recentBeatPulse,
       dancePhase: this.dancePhase,
       danceEvidence: this.danceEvidence,
-      musicConfirmPct: Math.min(100, Math.round(this.musicConfirmMs / 7)),
+      musicConfirmPct: Math.min(100, Math.round(this.musicConfirmMs / 10)),
       bpm: activeBpm,
       energy,
       high,

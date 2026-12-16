@@ -65,4 +65,7 @@ canvas { width: 100%; height: auto; border-radius: 12px; touch-action: manipulat
   .top { grid-column: 1 / -1; }
   .stage, .controls, .player, .test { grid-column: 1; }
   .analysis { grid-column: 2; grid-row: 2 / span 4; order: 0; }
-}
+}.trainer-box { background: var(--panel); border-radius: 14px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); }
+.trainer-actions { display: flex; gap: 8px; align-items: center; }
+.trainer-btn { padding: 10px 14px; font-size: .92rem; }
+@media (min-width: 980px) { .trainer-box { grid-column: 1; } }

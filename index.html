@@ -66,6 +66,17 @@
       </label>
     </section>
 
+    <div class="trainer-box">
+      <div class="trainer-actions">
+        <label class="btn secondary trainer-btn">
+          📂 Entrenar gato musical (carpeta)
+          <input type="file" id="musicFolderInput" webkitdirectory directory multiple hidden />
+        </label>
+        <button id="btnClearTrainer" class="btn small hidden">Limpiar</button>
+      </div>
+      <p class="hint" id="trainerStatus">Opcional: elige tu carpeta de música y el gato se entrena solo</p>
+    </div>
+
     <div class="player hidden" id="filePlayerBox">
       <span id="fileName" class="file-name"></span>
       <button id="btnPlayPause" class="btn small">⏸ Pausar</button>
@@ -75,6 +86,7 @@
       <summary>Probar sonidos</summary>
       <div class="chips">
         <button class="chip" data-sfx="dance">💃 Baile</button>
+        <button class="chip" data-sfx="clap">👏 Aplauso</button>
         <button class="chip" data-sfx="thunder">⚡ Susto</button>
         <button class="chip" data-sfx="bell">🔔 Sorpresa</button>
         <button class="chip" data-sfx="happy">🎶 Alegría</button>
@@ -87,6 +99,7 @@
 
   <script src="audio-analyzer.js"></script>
   <script src="yamnet-classifier.js"></script>
+  <script src="sound-trainer.js"></script>
   <script src="cat-state.js"></script>
   <script src="cat-renderer.js"></script>
   <script src="app.js"></script>

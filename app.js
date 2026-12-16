@@ -7,6 +7,7 @@
   const $ = (id) => document.getElementById(id);
   const audio = new AudioEngine();
   const yamnet = new YamnetAudioClassifier();
+  const trainer = new SoundBankTrainer();
   const catState = new CatEmotionEngine();
   const catCanvas = $("catCanvas");
   const catRenderer = new CatRenderer(catCanvas);
@@ -143,7 +144,50 @@
   }, { passive: true });
   catCanvas.addEventListener("click", (e) => { if (onCat(catPoint(e))) catState.poke(); });
 
-  // --- Normaliza la ventana para YAMNet (clave para micrófonos débiles) ---
+  // --- Entrenador automático con carpeta de música ---
+  const musicFolderInput = $("musicFolderInput");
+  const btnClearTrainer = $("btnClearTrainer");
+  const trainerStatus = $("trainerStatus");
+
+  function refreshTrainerStatus(msg = null) {
+    if (msg) trainerStatus.textContent = msg;
+    else if (trainer.model) {
+      const acc = Math.round((trainer.model.accuracy || 0) * 100);
+      const songs = trainer.model.musicCount || trainer.model.sampleCount;
+      trainerStatus.textContent = `✅ Gato musical entrenado (${songs} muestras · ${acc}% precisión)`;
+    } else {
+      trainerStatus.textContent = "Opcional: elige tu carpeta de música y el gato se entrena solo";
+    }
+    btnClearTrainer.classList.toggle("hidden", !trainer.model);
+  }
+  if (trainer.loadFromStorage()) refreshTrainerStatus();
+
+  musicFolderInput.addEventListener("change", async (e) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    try {
+      const res = await trainer.trainWithMusicFolder(
+        files,
+        (buf) => audio.decodeAudioArrayBuffer(buf),
+        (i, total, name) => {
+          trainerStatus.textContent = `Analizando música (${i}/${total}): ${name}`;
+        }
+      );
+      refreshTrainerStatus(
+        `✅ Entrenado con ${res.added} canciones (${Math.round(res.accuracy * 100)}% precisión)`
+      );
+    } catch (err) {
+      refreshTrainerStatus("Error al entrenar: " + err.message);
+    }
+    musicFolderInput.value = "";
+  });
+
+  btnClearTrainer.addEventListener("click", () => {
+    trainer.clearAll();
+    refreshTrainerStatus();
+  });
+
+  // --- Normaliza la ventana para YAMNet y Entrenador (clave para micrófonos débiles) ---
   function normalizeForAI(samples) {
     let sum = 0;
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
@@ -169,15 +213,19 @@
     const metrics = audio.analyze(now);
 
     let yamnetRes = null;
-    if (yamnet.enabled && metrics.active) {
-      const win = audio.getRecentPCM(1.0);
+    let bankRes = null;
+    if (metrics.active && (yamnet.enabled || trainer.model)) {
+      const win = audio.getRecentPCM(1.2);
       if (win && win.samples.length > 0) {
         const norm = normalizeForAI(win.samples);
-        if (norm) yamnetRes = yamnet.classify(norm, win.sampleRate, now);
+        if (norm) {
+          if (yamnet.enabled) yamnetRes = yamnet.classify(norm, win.sampleRate, now);
+          if (trainer.model) bankRes = trainer.predict(norm, win.sampleRate, now);
+        }
       }
     }
 
-    const state = catState.update(metrics, dt, now, { yamnet: yamnetRes, bank: null });
+    const state = catState.update(metrics, dt, now, { yamnet: yamnetRes, bank: bankRes });
     catRenderer.updateAndDraw(state, metrics, dt, now);
     visualizer.draw(metrics);
 
