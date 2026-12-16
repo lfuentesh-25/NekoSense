@@ -16,6 +16,9 @@ Aplicación web interactiva que analiza audio en tiempo real (micrófono, archiv
 - **Entrenador por Carpetas / Banco Propio**: carga carpetas de sonidos (ej. ESC-50, Freesound) o usa el **Banco Base (28)** integrado para entrenar un clasificador k-NN local exportable en `.json`.
 - **20 Bancos de Sonido Integrados**: ritmos musicales (Disco, Cumbia, Lo-Fi, Techno) y efectos por emoción.
 
+- ## Link
+- **https://lfuentesh-25.github.io/NekoSense/**
+
 ## Ejecución local
 ```bash
 node server.js
