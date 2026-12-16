@@ -27,9 +27,9 @@
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
   const profile = isMobile
-    ? { micBoost: 2.0, sensitivity: 1.4, peak: 0.20, autoGainControl: false }
+    ? { micBoost: 2.0, sensitivity: 1.4, peak: 0.28, autoGainControl: false }
     // Micrófono de laptop: capta poco -> más ganancia + AGC del navegador
-    : { micBoost: 5.0, sensitivity: 2.2, peak: 0.16, autoGainControl: true };
+    : { micBoost: 4.0, sensitivity: 1.8, peak: 0.26, autoGainControl: true };
   audio.setMicBoost(profile.micBoost);
   audio.sensitivity = profile.sensitivity;
   audio.peakSensitivity = profile.peak;

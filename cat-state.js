@@ -69,6 +69,11 @@ class CatEmotionEngine {
     this.musicHoldUntil = 0;
     this.level = 0;              // energía suavizada
     this.annoyance = 0;
+    this.slowLevel = 0;          // nivel de fondo (~1 s)
+    this.activeRing = [];        // continuidad del sonido (~1.5 s)
+    this.tonEma = 0;
+    this.lastFright = -1e9;
+    this.lastClap = -1e9;
   }
 
   pet() {
@@ -106,7 +111,14 @@ class CatEmotionEngine {
     }
 
     // Energía suavizada
+    const backgroundBefore = this.slowLevel;
     this.level += (energy - this.level) * Math.min(1, dt * 7);
+    this.slowLevel += (energy - this.slowLevel) * Math.min(1, dt * 1.2);
+    this.tonEma += (tonality - this.tonEma) * Math.min(1, dt * 0.8);
+    this.activeRing.push(energy > 0.06 ? 1 : 0);
+    if (this.activeRing.length > 90) this.activeRing.shift();
+    const continuity = this.activeRing.length >= 60
+      ? this.activeRing.reduce((a, b) => a + b, 0) / this.activeRing.length : 0;
     const isQuiet = energy < 0.05 && this.level < 0.06;
     if (!isQuiet) this.lastSoundTime = nowMs;
 
@@ -117,11 +129,15 @@ class CatEmotionEngine {
     if (fileIsMusic && tonality > 0.3 && energy > 0.1) {
       ev = Math.max(ev, Math.min(1, (tonality * 0.65 + rhythmScore * 0.35 + 0.14) * this.danceSensitivity));
     }
-    if (yamMusic >= 0.2) ev = Math.max(ev, Math.min(1, yamMusic * 1.3 + tonality * 0.2));
+    if (yamMusic >= 0.15) ev = Math.max(ev, Math.min(1, yamMusic * 1.5 + tonality * 0.2));
     else if (yamSpeech > 0.35 && yamMusic < 0.12) ev *= 0.3;
 
+    // Música sostenida: sonido continuo (sin pausas de voz) y con tonos/armonía
+    const speechByAI = yamSpeech > Math.max(0.3, yamMusic * 1.5);
+    const sustainedMusic = continuity > 0.9 && this.tonEma > 0.34 && this.level > 0.08 && !speechByAI;
+    if (sustainedMusic) ev = Math.max(ev, 0.6);
     const confirmed =
-      rhythmScore >= 0.3 || yamMusic >= 0.2 || fileIsMusic || musicConfidence >= 0.42;
+      sustainedMusic || rhythmScore >= 0.2 || yamMusic >= 0.15 || fileIsMusic || musicConfidence >= 0.25;
     if (!confirmed) ev = Math.min(0.24, ev);
 
     if (isQuiet) {
@@ -148,17 +164,22 @@ class CatEmotionEngine {
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
 
     // ---- Evento: aplauso / pico súbito ----
-    const inGroove = this.emotion === "baile" || wantsDance || this.danceEvidence > 0.4;
+    const inGroove = this.emotion === "baile" || wantsDance || sustainedMusic || this.danceEvidence > 0.4;
     if (isPeak && !suppressStartle) {
       this.lastSoundTime = nowMs;
-      const veryLoud = peakIntensity > 0.85 && delta > 0.3 && tonality < 0.3;
+      // Susto: golpe muy fuerte que sale del silencio (no dentro de música, voz o ruido continuo)
+      const fromQuiet = backgroundBefore < 0.12;
+      const veryLoud = peakIntensity > 0.92 && delta > 0.4 && tonality < 0.3 && fromQuiet &&
+        nowMs - this.lastFright > 4000;
       if (veryLoud && !inGroove) {
         this.startle = 1;
         this.emotion = "susto";
         this.reason = `Pico muy fuerte (${Math.round(instantEnergy * 100)}%) → ¡Susto!`;
         this.holdUntil = nowMs + 1600;
+        this.lastFright = nowMs;
         this.sleepiness = 0;
-      } else if (!inGroove && peakIntensity > 0.12) {
+      } else if (!inGroove && backgroundBefore < 0.2 && peakIntensity > 0.3 && nowMs - this.lastClap > 1200) {
+        this.lastClap = nowMs;
         this.startle = Math.max(this.startle, 0.5 + peakIntensity * 0.4);
         if (this.emotion !== "susto" || nowMs > this.holdUntil) {
           this.emotion = "sorpresa";
