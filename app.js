@@ -8,8 +8,12 @@
   const yamnet = new YamnetAudioClassifier();
   const catState = new CatEmotionEngine();
   const catRenderer = new CatRenderer(document.getElementById("catCanvas"));
+  const visualizer = new AudioVisualizer(document.getElementById("energyCanvas"), document.getElementById("spectrumCanvas"), document.getElementById("waveCanvas"));
+  let peakLedUntil = 0;
 
   const $ = (id) => document.getElementById(id);
+  const visualizer = new AudioVisualizer($("energyCanvas"), $("spectrumCanvas"), $("waveCanvas"));
+  let peakLedUntil = 0;
   const btnMic = $("btnMic");
   const statusText = $("statusText");
   const levelBar = $("levelBar");
@@ -173,6 +177,25 @@
     $("emotionLabel").textContent = state.meta.label;
     $("catActionText").textContent = state.meta.action;
     levelBar.style.width = Math.round(Math.max(0, Math.min(1, metrics.energy)) * 100) + "%";
+
+    visualizer.draw(metrics);
+    const pct = (v) => Math.round(Math.max(0, Math.min(1, v)) * 100);
+    $("rawEnergyReadout").textContent = metrics.rawEnergy.toFixed(3);
+    $("rawRmsReadout").textContent = metrics.rawRms.toFixed(4);
+    $("energyReadout").textContent = pct(metrics.energy) + "%";
+    $("peakReadout").textContent = pct(metrics.peakHold) + "%";
+    $("peakCountReadout").textContent = String(metrics.peaksPerMinute);
+    $("bpmReadout").textContent = metrics.bpm > 0 ? metrics.bpm + " BPM" : "-";
+    $("framingReadout").textContent = `Ventanas de ${metrics.frameSize} muestras (salto ${metrics.hopSize}) - ${(metrics.sampleRate / 1000).toFixed(1)} kHz`;
+    for (const [k, v] of [["bass", metrics.bass], ["mid", metrics.mid], ["high", metrics.high]]) {
+      $(k + "Bar").style.width = pct(v) + "%";
+      $(k + "Val").textContent = pct(v) + "%";
+    }
+    $("dominantBand").textContent = metrics.energy < 0.03 ? "Silencio"
+      : metrics.bass >= metrics.mid && metrics.bass >= metrics.high ? "Predominan graves"
+      : metrics.high >= metrics.mid ? "Predominan agudos" : "Predominan medios";
+    if (metrics.isPeak) peakLedUntil = now + 180;
+    $("peakLed").classList.toggle("lit", now < peakLedUntil);
 
     requestAnimationFrame(tick);
   }

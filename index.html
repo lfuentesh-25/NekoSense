@@ -23,6 +23,41 @@
       <p class="hint" id="statusText">Toca el micrófono para que el gato te escuche</p>
     </section>
 
+    <section class="analysis">
+      <div class="analysis-head">
+        <h2>Análisis de la señal</h2>
+        <span class="peak-led" id="peakLed">PICO</span>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span>Energía E</span><strong id="rawEnergyReadout">0.000</strong></div>
+        <div class="stat"><span>RMS</span><strong id="rawRmsReadout">0.0000</strong></div>
+        <div class="stat"><span>Energía %</span><strong id="energyReadout">0%</strong></div>
+        <div class="stat"><span>Pico máx.</span><strong id="peakReadout">0%</strong></div>
+        <div class="stat"><span>Picos/min</span><strong id="peakCountReadout">0</strong></div>
+        <div class="stat"><span>Ritmo</span><strong id="bpmReadout">—</strong></div>
+      </div>
+
+      <div class="viz">
+        <div class="viz-title">1. Señal x[n] (osciloscopio)</div>
+        <canvas id="waveCanvas" width="720" height="110"></canvas>
+      </div>
+      <div class="viz">
+        <div class="viz-title">2. Energía en el tiempo y umbral de picos</div>
+        <canvas id="energyCanvas" width="720" height="120"></canvas>
+      </div>
+      <div class="viz">
+        <div class="viz-title">3. Espectro de frecuencias · <span id="dominantBand">Silencio</span></div>
+        <canvas id="spectrumCanvas" width="720" height="120"></canvas>
+        <div class="bands">
+          <div class="band"><span>Graves</span><div class="bar"><div class="bar-fill bass" id="bassBar"></div></div><b id="bassVal">0%</b></div>
+          <div class="band"><span>Medios</span><div class="bar"><div class="bar-fill mid" id="midBar"></div></div><b id="midVal">0%</b></div>
+          <div class="band"><span>Agudos</span><div class="bar"><div class="bar-fill high" id="highBar"></div></div><b id="highVal">0%</b></div>
+        </div>
+      </div>
+      <p class="hint" id="framingReadout"></p>
+    </section>
+
     <section class="controls">
       <button id="btnMic" class="btn primary">🎙️ Activar micrófono</button>
       <label class="btn secondary">
