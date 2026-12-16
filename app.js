@@ -11,17 +11,17 @@
   const catCanvas = $("catCanvas");
   const catRenderer = new CatRenderer(catCanvas);
   const visualizer = new AudioVisualizer($("energyCanvas"), $("spectrumCanvas"), $("waveCanvas"));
-  const frameCanvas = $("frameCanvas");
-  const frameCtx = frameCanvas.getContext("2d");
+
+
 
   const btnMic = $("btnMic");
-  const btnDemo = $("btnDemo");
+
   const statusText = $("statusText");
   const levelBar = $("levelBar");
   const filePlayerBox = $("filePlayerBox");
   const btnPlayPause = $("btnPlayPause");
   let peakLedUntil = 0;
-  let eventUntil = 0;
+
 
   // --- Perfil automático según dispositivo ---
   const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
@@ -53,8 +53,6 @@
   function stopOtherSources() {
     audio.stopDemoSequence?.();
     if (audio.sourceMode === "mic") { audio.stopMic(); setMicActive(false); }
-    btnDemo.disabled = false;
-    btnDemo.textContent = "▶ Demo del diagrama";
   }
 
   // --- Micrófono ---
@@ -66,9 +64,6 @@
       return;
     }
     try {
-      audio.stopDemoSequence?.();
-      btnDemo.disabled = false;
-      btnDemo.textContent = "▶ Demo del diagrama";
       await audio.startMic({ autoGainControl: profile.autoGainControl });
       filePlayerBox.classList.add("hidden");
       setMicActive(true);
@@ -119,24 +114,6 @@
     }
   });
 
-  // --- Demo del diagrama: Silencio → Voz → Música → Aplauso ---
-  btnDemo.addEventListener("click", () => {
-    stopOtherSources();
-    filePlayerBox.classList.add("hidden");
-    ensureAI();
-    btnDemo.disabled = true;
-    btnDemo.textContent = "⏳ Demo en curso…";
-    audio.playDemoSequence((phase) => {
-      if (phase) {
-        setStatus("Demo: " + phase);
-      } else {
-        btnDemo.disabled = false;
-        btnDemo.textContent = "▶ Demo del diagrama";
-        setStatus("Demo terminada");
-      }
-    });
-  });
-
   // --- Sonidos de prueba ---
   document.querySelectorAll("[data-sfx]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -182,90 +159,6 @@
     return out;
   }
 
-  // --- Gráfica 2: Framing (ventanas N con salto Hop sobre la señal) ---
-  function drawFraming(metrics) {
-    const ctx = frameCtx;
-    const w = frameCanvas.width, h = frameCanvas.height, mid = h * 0.52;
-    ctx.clearRect(0, 0, w, h);
-
-    const wf = metrics.waveform;
-    ctx.strokeStyle = "#5aa9ff";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (wf && wf.length) {
-      const n = Math.min(300, wf.length), step = Math.floor(wf.length / n);
-      for (let i = 0; i < n; i++) {
-        const s = Math.max(-1, Math.min(1, wf[i * step] * 1));
-        const x = (i / (n - 1)) * w, y = mid - s * h * 0.34;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-    } else {
-      ctx.moveTo(0, mid); ctx.lineTo(w, mid);
-    }
-    ctx.stroke();
-
-    // Tres ventanas solapadas: N (ancho) y Hop (desplazamiento)
-    const N = metrics.frameSize || 1024;
-    const hop = Math.min(metrics.hopSize || 750, N);
-    const winW = w * 0.34;
-    const hopW = winW * (hop / N);
-    const x0 = w * 0.05;
-    const colors = [
-      ["rgba(80,140,255,.28)", "#5a9bff"],
-      ["rgba(255,100,120,.26)", "#ff6478"],
-      ["rgba(80,200,120,.26)", "#50c878"]
-    ];
-    colors.forEach(([fill, stroke], i) => {
-      const x = x0 + i * hopW;
-      ctx.fillStyle = fill;
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 1.5;
-      ctx.fillRect(x, 8, winW, h - 30);
-      ctx.strokeRect(x, 8, winW, h - 30);
-    });
-    ctx.fillStyle = "#cfd6ff";
-    ctx.font = "13px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText("N", x0 + winW / 2, h - 8);
-    ctx.fillText("Hop", x0 + hopW * 1.5, 22);
-    ctx.textAlign = "left";
-    ctx.fillText("…", x0 + 2 * hopW + winW + 8, mid);
-    // Flecha del Hop
-    ctx.strokeStyle = "#ffc857";
-    ctx.beginPath();
-    ctx.moveTo(x0, 30); ctx.lineTo(x0 + hopW, 30);
-    ctx.moveTo(x0 + 6, 26); ctx.lineTo(x0, 30); ctx.lineTo(x0 + 6, 34);
-    ctx.moveTo(x0 + hopW - 6, 26); ctx.lineTo(x0 + hopW, 30); ctx.lineTo(x0 + hopW - 6, 34);
-    ctx.stroke();
-  }
-
-  // --- Mapeo de comportamiento y resultado ---
-  function setOn(container, selector, attr, value) {
-    container.querySelectorAll(selector).forEach((el) => {
-      el.classList.toggle("on", el.getAttribute(attr) === value);
-    });
-  }
-  const behaviorMap = $("behaviorMap");
-  const results = $("results");
-
-  function updateMapping(state, metrics, now) {
-    const e = state.emotion;
-    if (e === "sorpresa" || e === "susto") eventUntil = now + 500;
-    const isEvent = now < eventUntil;
-
-    let level = "low";
-    if (isEvent) level = "event";
-    else if (e === "baile" || e === "alegria" || e === "alerta") level = "high";
-    else if (e === "curiosidad") level = "mid";
-    setOn(behaviorMap, ".map-row", "data-level", level);
-
-    let res = "silence";
-    if (isEvent) res = "clap";
-    else if (e === "baile" || e === "alegria") res = "music";
-    else if (e === "curiosidad" || e === "alerta") res = "speech";
-    setOn(results, ".res", "data-res", res);
-  }
-
   // --- Bucle principal ---
   const pct = (v) => Math.round(Math.max(0, Math.min(1, v)) * 100);
   let prev = performance.now();
@@ -287,13 +180,13 @@
     const state = catState.update(metrics, dt, now, { yamnet: yamnetRes, bank: null });
     catRenderer.updateAndDraw(state, metrics, dt, now);
     visualizer.draw(metrics);
-    drawFraming(metrics);
-    updateMapping(state, metrics, now);
+
+
 
     $("emotionBadge").setAttribute("data-emotion", state.emotion);
     $("emotionLabel").textContent = state.meta.label;
     $("catActionText").textContent = state.meta.action;
-    $("reasonText").textContent = state.reason;
+
     levelBar.style.width = pct(metrics.energy) + "%";
 
     $("rawEnergyReadout").textContent = metrics.rawEnergy.toFixed(3);
@@ -304,7 +197,7 @@
     $("bpmReadout").textContent = metrics.bpm > 0 ? metrics.bpm + " BPM" : "—";
     $("framingReadout").textContent =
       `N = ${metrics.frameSize} muestras · Hop = ${metrics.hopSize} · fs = ${(metrics.sampleRate / 1000).toFixed(1)} kHz`;
-    $("sampleRateReadout").textContent = "Tiempo [s]";
+
     for (const [k, v] of [["bass", metrics.bass], ["mid", metrics.mid], ["high", metrics.high]]) {
       $(k + "Bar").style.width = pct(v) + "%";
       $(k + "Val").textContent = pct(v) + "%";

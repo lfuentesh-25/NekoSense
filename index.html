@@ -9,115 +9,80 @@
 <body>
   <main class="app">
     <header class="top">
-      <h1>🐱 NekoSense <small>Audio Pet · una mascota virtual que escucha</small></h1>
+      <h1>🐱 NekoSense</h1>
       <div class="pill" id="emotionBadge" data-emotion="calma">
         <span class="dot"></span>
         <span id="emotionLabel">Calma</span>
       </div>
     </header>
 
-    <div class="layout">
-      <!-- COLUMNA IZQUIERDA: gato y controles -->
-      <div class="col-left">
-        <section class="stage">
-          <canvas id="catCanvas" width="760" height="440"></canvas>
-          <p class="action" id="catActionText">Observando el entorno...</p>
-          <p class="reason" id="reasonText">Esperando sonidos...</p>
-          <div class="level"><div class="level-fill" id="levelBar"></div></div>
-          <p class="hint" id="statusText">Toca el micrófono para que el gato te escuche</p>
-        </section>
+    <section class="stage">
+      <canvas id="catCanvas" width="760" height="440"></canvas>
+      <p class="action" id="catActionText">Observando el entorno...</p>
+      <div class="level"><div class="level-fill" id="levelBar"></div></div>
+      <p class="hint" id="statusText">Toca el micrófono para que el gato te escuche</p>
+    </section>
 
-        <section class="controls">
-          <button id="btnMic" class="btn primary">🎙️ Activar micrófono</button>
-          <label class="btn secondary">
-            🎵 Cargar audio
-            <input type="file" id="audioFileInput" hidden />
-          </label>
-          <button id="btnDemo" class="btn secondary">▶ Demo del diagrama</button>
-        </section>
-
-        <div class="player hidden" id="filePlayerBox">
-          <span id="fileName" class="file-name"></span>
-          <button id="btnPlayPause" class="btn small">⏸ Pausar</button>
-        </div>
-
-        <details class="test">
-          <summary>Probar sonidos</summary>
-          <div class="chips">
-            <button class="chip" data-sfx="dance">💃 Baile</button>
-            <button class="chip" data-sfx="thunder">⚡ Susto</button>
-            <button class="chip" data-sfx="clap">👏 Aplauso</button>
-            <button class="chip" data-sfx="bell">🔔 Sorpresa</button>
-            <button class="chip" data-sfx="happy">🎶 Alegría</button>
-            <button class="chip" data-sfx="chirp">🐦 Curiosidad</button>
-            <button class="chip" data-sfx="siren">🚨 Alerta</button>
-            <button class="chip" data-sfx="lullaby">🌧️ Flojera</button>
-          </div>
-        </details>
+    <section class="analysis">
+      <div class="analysis-head">
+        <h2>Análisis de la señal</h2>
+        <span class="peak-led" id="peakLed">PICO</span>
       </div>
 
-      <!-- COLUMNA DERECHA: análisis (según el diagrama) -->
-      <aside class="col-right">
-        <section class="card">
-          <div class="card-head">
-            <h2><span class="num">1</span> Entrada de audio x[n]</h2>
-            <span class="peak-led" id="peakLed">PICO</span>
-          </div>
-          <canvas id="waveCanvas" width="720" height="110"></canvas>
-          <div class="axis"><span>Amplitud (−1 … 1)</span><span id="sampleRateReadout">Tiempo [s]</span></div>
-        </section>
+      <div class="stats">
+        <div class="stat"><span>Energía E</span><strong id="rawEnergyReadout">0.000</strong></div>
+        <div class="stat"><span>RMS</span><strong id="rawRmsReadout">0.0000</strong></div>
+        <div class="stat"><span>Energía %</span><strong id="energyReadout">0%</strong></div>
+        <div class="stat"><span>Pico máx.</span><strong id="peakReadout">0%</strong></div>
+        <div class="stat"><span>Picos/min</span><strong id="peakCountReadout">0</strong></div>
+        <div class="stat"><span>Ritmo</span><strong id="bpmReadout">—</strong></div>
+      </div>
 
-        <section class="card">
-          <h2><span class="num">2</span> Framing (ventanas)</h2>
-          <canvas id="frameCanvas" width="720" height="110"></canvas>
-          <p class="caption" id="framingReadout">N = 1024 muestras · Hop = 750</p>
-        </section>
+      <div class="viz">
+        <div class="viz-title">1. Señal x[n] (osciloscopio)</div>
+        <canvas id="waveCanvas" width="720" height="110"></canvas>
+      </div>
+      <div class="viz">
+        <div class="viz-title">2. Energía en el tiempo y umbral de picos</div>
+        <canvas id="energyCanvas" width="720" height="120"></canvas>
+      </div>
+      <div class="viz">
+        <div class="viz-title">3. Espectro de frecuencias · <span id="dominantBand">Silencio</span></div>
+        <canvas id="spectrumCanvas" width="720" height="120"></canvas>
+        <div class="bands">
+          <div class="band"><span>Graves</span><div class="bar"><div class="bar-fill bass" id="bassBar"></div></div><b id="bassVal">0%</b></div>
+          <div class="band"><span>Medios</span><div class="bar"><div class="bar-fill mid" id="midBar"></div></div><b id="midVal">0%</b></div>
+          <div class="band"><span>Agudos</span><div class="bar"><div class="bar-fill high" id="highBar"></div></div><b id="highVal">0%</b></div>
+        </div>
+      </div>
+      <p class="hint" id="framingReadout"></p>
+    </section>
 
-        <section class="card">
-          <h2><span class="num">3</span> Extracción de características</h2>
-          <div class="formulas">
-            <div class="formula"><span class="ftitle">Energía</span><code>E = Σ x²[n]</code><strong id="rawEnergyReadout">0.000</strong></div>
-            <div class="formula"><span class="ftitle">RMS</span><code>R = √( E / N )</code><strong id="rawRmsReadout">0.0000</strong></div>
-          </div>
-          <div class="viz-title">Detección de eventos (energía vs. umbral)</div>
-          <canvas id="energyCanvas" width="720" height="120"></canvas>
-          <div class="legend"><i class="lg energy"></i>Energía <i class="lg thr"></i>Umbral <i class="lg pk"></i>Evento</div>
-          <div class="stats">
-            <div class="stat"><span>Energía</span><strong id="energyReadout">0%</strong></div>
-            <div class="stat"><span>Pico máx.</span><strong id="peakReadout">0%</strong></div>
-            <div class="stat"><span>Picos/min</span><strong id="peakCountReadout">0</strong></div>
-            <div class="stat"><span>Ritmo</span><strong id="bpmReadout">—</strong></div>
-          </div>
-          <div class="viz-title">Espectro · <span id="dominantBand">Silencio</span></div>
-          <canvas id="spectrumCanvas" width="720" height="110"></canvas>
-          <div class="bands">
-            <div class="band"><span>Graves</span><div class="bar"><div class="bar-fill bass" id="bassBar"></div></div><b id="bassVal">0%</b></div>
-            <div class="band"><span>Medios</span><div class="bar"><div class="bar-fill mid" id="midBar"></div></div><b id="midVal">0%</b></div>
-            <div class="band"><span>Agudos</span><div class="bar"><div class="bar-fill high" id="highBar"></div></div><b id="highVal">0%</b></div>
-          </div>
-        </section>
+    <section class="controls">
+      <button id="btnMic" class="btn primary">🎙️ Activar micrófono</button>
+      <label class="btn secondary">
+        🎵 Cargar audio
+        <input type="file" id="audioFileInput" hidden />
+      </label>
+    </section>
 
-        <section class="card">
-          <h2><span class="num">4</span> Mapeo de comportamiento</h2>
-          <div class="map" id="behaviorMap">
-            <div class="map-row" data-level="low"><span class="mi">🎤</span><span class="ml">Energía baja</span><span class="arrow">→</span><span class="mc">😴 Duerme</span></div>
-            <div class="map-row" data-level="mid"><span class="mi">📶</span><span class="ml">Energía media</span><span class="arrow">→</span><span class="mc">🐱 Atento</span></div>
-            <div class="map-row" data-level="high"><span class="mi">📊</span><span class="ml">Energía alta / música</span><span class="arrow">→</span><span class="mc">🥳 Baila / celebra</span></div>
-            <div class="map-row" data-level="event"><span class="mi">💥</span><span class="ml">Aplauso / golpe</span><span class="arrow">→</span><span class="mc">✨ Sorpresa</span></div>
-          </div>
-        </section>
-
-        <section class="card">
-          <h2><span class="num">5</span> Resultado</h2>
-          <div class="results" id="results">
-            <div class="res" data-res="silence">😴<span>Silencio</span></div>
-            <div class="res" data-res="speech">🐱<span>Voz</span></div>
-            <div class="res" data-res="music">🥳<span>Música</span></div>
-            <div class="res" data-res="clap">✨<span>Aplauso</span></div>
-          </div>
-        </section>
-      </aside>
+    <div class="player hidden" id="filePlayerBox">
+      <span id="fileName" class="file-name"></span>
+      <button id="btnPlayPause" class="btn small">⏸ Pausar</button>
     </div>
+
+    <details class="test">
+      <summary>Probar sonidos</summary>
+      <div class="chips">
+        <button class="chip" data-sfx="dance">💃 Baile</button>
+        <button class="chip" data-sfx="thunder">⚡ Susto</button>
+        <button class="chip" data-sfx="bell">🔔 Sorpresa</button>
+        <button class="chip" data-sfx="happy">🎶 Alegría</button>
+        <button class="chip" data-sfx="chirp">🐦 Curiosidad</button>
+        <button class="chip" data-sfx="siren">🚨 Alerta</button>
+        <button class="chip" data-sfx="lullaby">🌧️ Flojera</button>
+      </div>
+    </details>
   </main>
 
   <script src="audio-analyzer.js"></script>
