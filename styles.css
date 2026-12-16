@@ -69,3 +69,9 @@ canvas { width: 100%; height: auto; border-radius: 12px; touch-action: manipulat
 .trainer-actions { display: flex; gap: 8px; align-items: center; }
 .trainer-btn { padding: 10px 14px; font-size: .92rem; }
 @media (min-width: 980px) { .trainer-box { grid-column: 1; } }
+.device-box { background: var(--panel); border-radius: 14px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); }
+.device-switch { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.device-label { color: var(--muted); font-size: .9rem; }
+.seg { background: transparent; color: var(--text); border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 8px 16px; cursor: pointer; font-size: .95rem; }
+.seg.active { background: var(--primary); color: #0f1220; border-color: var(--primary); font-weight: 700; }
+@media (min-width: 980px) { .device-box { grid-column: 1; } }

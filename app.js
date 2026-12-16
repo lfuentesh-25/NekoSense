@@ -24,18 +24,61 @@
   let peakLedUntil = 0;
 
 
-  // --- Perfil automático según dispositivo ---
-  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints > 1 && window.innerWidth < 900);
-  const profile = isMobile
-    ? { micBoost: 2.0, sensitivity: 1.4, peak: 0.28, autoGainControl: false }
-    // Micrófono de laptop: capta poco -> más ganancia + AGC del navegador
-    : { micBoost: 4.0, sensitivity: 1.8, peak: 0.26, autoGainControl: true };
-  audio.setMicBoost(profile.micBoost);
-  audio.sensitivity = profile.sensitivity;
-  audio.peakSensitivity = profile.peak;
+  // --- Calibración por dispositivo (laptop / celular) ---
+  const PROFILES = {
+    laptop: {
+      label: "Laptop",
+      mic: { micBoost: 4.5, sensitivity: 1.9, peak: 0.24, autoGainControl: true },
+      // Micrófono débil: música con menos volumen y aplausos reconocibles
+      cat: { musicMinEnergy: 0.035, onsetDelta: 0.12, onsetMin: 0.14, quietBefore: 0.13, frightCooldown: 1500 }
+    },
+    phone: {
+      label: "Celular",
+      mic: { micBoost: 1.6, sensitivity: 1.2, peak: 0.36, autoGainControl: false },
+      // Micrófono sensible: exige un golpe más claro y espera más entre sustos
+      cat: { musicMinEnergy: 0.075, onsetDelta: 0.28, onsetMin: 0.32, quietBefore: 0.10, frightCooldown: 3500 }
+    },
+    // Audios cargados: ya vienen normalizados, solo importa distinguir ataques desde silencio
+    file: {
+      cat: { musicMinEnergy: 0.05, onsetDelta: 0.10, onsetMin: 0.12, quietBefore: 0.12, frightCooldown: 1500 }
+    }
+  };
+  const autoDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && window.innerWidth < 900) ? "phone" : "laptop";
+  let device = autoDevice;
+  try {
+    const saved = localStorage.getItem("nekosense_device");
+    if (saved === "laptop" || saved === "phone") device = saved;
+  } catch (_) {}
+  let profile = PROFILES[device].mic;
+  let appliedCatKey = "";
+
   audio.setAutoGainEnabled(true);
-  catState.danceSensitivity = 1.15;
+  catState.danceSensitivity = 1.1;
+
+  function applyDevice(key, { restartMic = false } = {}) {
+    device = key;
+    profile = PROFILES[key].mic;
+    audio.setMicBoost(profile.micBoost);
+    audio.sensitivity = profile.sensitivity;
+    audio.peakSensitivity = profile.peak;
+    appliedCatKey = "";
+    try { localStorage.setItem("nekosense_device", key); } catch (_) {}
+    document.querySelectorAll("[data-device]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.device === key);
+    });
+    $("deviceHint").textContent = key === "laptop"
+      ? "Laptop: más ganancia, la música se detecta con menos volumen."
+      : "Celular: micrófono sensible, el susto exige un golpe más claro.";
+    if (restartMic && audio.sourceMode === "mic") {
+      audio.stopMic();
+      btnMic.click();
+    }
+  }
+  document.querySelectorAll("[data-device]").forEach((b) => {
+    b.addEventListener("click", () => applyDevice(b.dataset.device, { restartMic: true }));
+  });
+  applyDevice(device);
 
   let yamnetTried = false;
   function ensureAI() {
@@ -211,6 +254,13 @@
     prev = now;
 
     const metrics = audio.analyze(now);
+
+    // Perfil de la fuente actual: archivo (normalizado) o dispositivo elegido (micrófono)
+    const catKey = audio.sourceMode === "file" ? "file" : device;
+    if (catKey !== appliedCatKey) {
+      appliedCatKey = catKey;
+      catState.setProfile(PROFILES[catKey].cat);
+    }
 
     let yamnetRes = null;
     let bankRes = null;

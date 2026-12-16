@@ -72,6 +72,20 @@ class CatEmotionEngine {
 
     // Ventana deslizante de secuencia de 1.2 segundos
     this.seqWindow = [];
+    this.energyHist = [];
+
+    // Calibración por dispositivo (se cambia con setProfile)
+    this.config = {
+      musicMinEnergy: 0.04,   // energía mínima para considerar música
+      onsetDelta: 0.12,       // subida rápida mínima de energía para un aplauso
+      onsetMin: 0.14,         // energía mínima del aplauso
+      quietBefore: 0.13,      // fondo previo debe estar tranquilo
+      frightCooldown: 1500    // ms entre sustos
+    };
+  }
+
+  setProfile(cfg) {
+    this.config = Object.assign({}, this.config, cfg);
   }
 
   pet() {
@@ -132,7 +146,7 @@ class CatEmotionEngine {
       const f = this.seqWindow[i];
       sumE += f.energy;
       if (f.instantEnergy > maxE) maxE = f.instantEnergy;
-      if (f.energy > 0.05) activeCount++;
+      if (f.energy > this.config.musicMinEnergy * 0.8) activeCount++;
       sumTon += f.tonality;
       sumRhy += f.rhythmScore;
       sumMc += f.musicConfidence;
@@ -153,14 +167,33 @@ class CatEmotionEngine {
     this.level += (seqAvgEnergy - this.level) * Math.min(1, dt * 5);
     this.slowLevel += (energy - this.slowLevel) * Math.min(1, dt * 1.1);
 
-    const isQuiet = seqAvgEnergy < 0.05 && seqActiveRatio < 0.25;
+    const isQuiet = seqAvgEnergy < Math.min(0.05, this.config.musicMinEnergy * 1.1) && seqActiveRatio < 0.25;
+
+    // Historial de energía de ~1.4 s para detectar ataques (aplausos) desde un fondo tranquilo
+    this.energyHist.push({ t: nowMs, e: instantEnergy });
+    while (this.energyHist.length > 1 && nowMs - this.energyHist[0].t > 1400) this.energyHist.shift();
+    let recentMin = instantEnergy;
+    let priorMax = 0;
+    for (const h of this.energyHist) {
+      const age = nowMs - h.t;
+      if (age <= 160) recentMin = Math.min(recentMin, h.e);
+      else if (age >= 250) priorMax = Math.max(priorMax, h.e);
+    }
+    const histSpan = this.energyHist.length > 1 ? nowMs - this.energyHist[0].t : 0;
+    const quietBeforeOk = histSpan >= 600 && priorMax < this.config.quietBefore;
+    const isOnset =
+      quietBeforeOk &&
+      instantEnergy >= this.config.onsetMin &&
+      instantEnergy - recentMin >= this.config.onsetDelta &&
+      tonality < 0.40;
     if (!isQuiet && energy > 0.05) this.lastSoundTime = nowMs;
 
     // 2. Evidencia musical sobre la secuencia de 1.2s (Carpeta Entrenada + YAMNet + Acústica)
     const yamMusic = yam?.musicScore || 0;
     const yamSpeech = yam?.categories?.find((c) => c.name.toLowerCase().includes("speech"))?.score || 0;
     const speechByAI = yamSpeech > Math.max(0.28, yamMusic * 1.5);
-    const musicTrained = bank && bank.emotion === "baile" && bank.confidence >= 0.48;
+    // El banco entrenado solo cuenta si el sonido es continuo (la voz con pausas no es música)
+    const musicTrained = bank && bank.emotion === "baile" && bank.confidence >= 0.72 && seqActiveRatio >= 0.75;
 
     let ev = Math.max(musicConfidence, seqAvgMusicConf) * this.danceSensitivity;
     if (musicTrained) {
@@ -175,20 +208,23 @@ class CatEmotionEngine {
     // Secuencia continua con tonalidad/ritmo (evita falsos positivos de voz con pausas)
     const seqMusic =
       !speechByAI &&
-      seqAvgEnergy >= 0.065 &&
+      seqAvgEnergy >= this.config.musicMinEnergy &&
+      seqActiveRatio >= 0.80 &&   // la música no tiene pausas; el "michi michi" sí
       (
         seqAvgMusicConf >= 0.22 ||
         (seqAvgRhythm >= 0.20 && seqAvgTonality >= 0.22) ||
-        (seqActiveRatio >= 0.82 && seqAvgTonality >= 0.28)
+        seqAvgTonality >= 0.28
       );
 
     if (seqMusic) ev = Math.max(ev, 0.58);
-    if (fileIsMusic && seqAvgEnergy >= 0.07 && !speechByAI) {
+    if (fileIsMusic && seqAvgEnergy >= this.config.musicMinEnergy && seqActiveRatio >= 0.80 && !speechByAI) {
       ev = Math.max(ev, 0.62);
     }
 
+    const continuous = seqActiveRatio >= 0.80;
     const confirmed =
-      musicTrained || seqMusic || yamMusic >= 0.14 || fileIsMusic || seqAvgRhythm >= 0.20;
+      musicTrained || seqMusic || (yamMusic >= 0.14 && continuous) || (fileIsMusic && continuous) ||
+      (seqAvgRhythm >= 0.20 && continuous);
     if (!confirmed) ev = Math.min(0.22, ev);
 
     if (isQuiet) {
@@ -199,7 +235,7 @@ class CatEmotionEngine {
     }
 
     // Confirmación de secuencia >= 1.0 segundo antes de activar baile
-    if (confirmed && ev >= 0.40 && seqAvgEnergy >= 0.065 && !isQuiet) {
+    if (confirmed && ev >= 0.40 && seqAvgEnergy >= this.config.musicMinEnergy && !isQuiet) {
       this.musicConfirmMs = Math.min(1600, this.musicConfirmMs + dt * 1000);
     } else {
       this.musicConfirmMs = Math.max(0, this.musicConfirmMs - dt * 1100);
@@ -220,17 +256,18 @@ class CatEmotionEngine {
       this.emotion === "baile" ||
       wantsDance ||
       musicTrained ||
-      yamMusic >= 0.14 ||
-      (seqActiveRatio >= 0.78 && seqAvgTonality >= 0.30);
+      (yamMusic >= 0.14 && continuous) ||
+      (seqActiveRatio >= 0.85 && seqAvgTonality >= 0.30);
 
     const activeBpm = bpm >= 60 && bpm <= 190 ? bpm : 118;
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
 
     // 3. Reacción directa a Aplauso / Pico súbito -> ¡Susto! (NUNCA durante música)
-    if (isPeak && !suppressStartle && !inMusic && nowMs - this.lastFright > 1500) {
+    // Debe salir de un fondo tranquilo y subir rápido (aplauso/golpe); la voz y la música no cumplen.
+    if (!suppressStartle && !inMusic && quietBeforeOk && nowMs - this.lastFright > this.config.frightCooldown) {
       const isClapOrBang =
-        (peakIntensity >= 0.24 && delta >= 0.10) ||
-        (instantEnergy >= 0.36 && delta >= 0.14 && backgroundBefore < 0.22);
+        isOnset ||
+        (isPeak && peakIntensity >= 0.30 && delta >= this.config.onsetDelta && tonality < 0.45);
 
       if (isClapOrBang) {
         this.lastSoundTime = nowMs;
@@ -247,8 +284,8 @@ class CatEmotionEngine {
     if (!inMusic && nowMs >= this.holdUntil && nowMs - this.lastFright > 2200) {
       const aiSusto =
         (bank && bank.emotion === "susto" && bank.confidence >= 0.58) ||
-        (yam && yam.bestEmotion === "susto" && yam.bestScore >= 0.28);
-      if (aiSusto && seqAvgEnergy > 0.08) {
+        (yam && yam.bestEmotion === "susto" && yam.bestScore >= 0.45 && yamSpeech < 0.25);
+      if (aiSusto && quietBeforeOk && seqAvgEnergy > 0.08) {
         this.lastFright = nowMs;
         this.startle = 0.95;
         this.sleepiness = 0;
