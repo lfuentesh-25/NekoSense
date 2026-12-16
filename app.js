@@ -34,9 +34,16 @@
     },
     phone: {
       label: "Celular",
-      mic: { micBoost: 1.6, sensitivity: 1.2, peak: 0.36, autoGainControl: false },
-      // Micrófono sensible: exige un golpe más claro y espera más entre sustos
-      cat: { musicMinEnergy: 0.075, onsetDelta: 0.28, onsetMin: 0.32, quietBefore: 0.10, frightCooldown: 3500 }
+      mic: { micBoost: 2.0, sensitivity: 1.45, peak: 0.24, autoGainControl: false },
+      // Micrófono sensible: detecta aplausos claros y exige ritmo/IA para bailar
+      cat: {
+        musicMinEnergy: 0.048,
+        onsetDelta: 0.14,
+        onsetMin: 0.17,
+        quietBefore: 0.16,
+        frightCooldown: 2200,
+        requireRhythmForMusic: true
+      }
     },
     // Audios cargados: ya vienen normalizados, solo importa distinguir ataques desde silencio
     file: {

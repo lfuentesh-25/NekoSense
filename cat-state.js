@@ -80,7 +80,8 @@ class CatEmotionEngine {
       onsetDelta: 0.12,       // subida rápida mínima de energía para un aplauso
       onsetMin: 0.14,         // energía mínima del aplauso
       quietBefore: 0.13,      // fondo previo debe estar tranquilo
-      frightCooldown: 1500    // ms entre sustos
+      frightCooldown: 1500,   // ms entre sustos
+      requireRhythmForMusic: false // en celular exige ritmo/IA para no confundir ruido con música
     };
   }
 
@@ -206,14 +207,15 @@ class CatEmotionEngine {
     }
 
     // Secuencia continua con tonalidad/ritmo (evita falsos positivos de voz con pausas)
+    const tonalOnlyOk = !this.config.requireRhythmForMusic && seqAvgTonality >= 0.28;
     const seqMusic =
       !speechByAI &&
       seqAvgEnergy >= this.config.musicMinEnergy &&
       seqActiveRatio >= 0.80 &&   // la música no tiene pausas; el "michi michi" sí
       (
-        seqAvgMusicConf >= 0.22 ||
-        (seqAvgRhythm >= 0.20 && seqAvgTonality >= 0.22) ||
-        seqAvgTonality >= 0.28
+        seqAvgMusicConf >= (this.config.requireRhythmForMusic ? 0.18 : 0.22) ||
+        (seqAvgRhythm >= (this.config.requireRhythmForMusic ? 0.18 : 0.20) && seqAvgTonality >= 0.20) ||
+        tonalOnlyOk
       );
 
     if (seqMusic) ev = Math.max(ev, 0.58);
@@ -257,7 +259,7 @@ class CatEmotionEngine {
       wantsDance ||
       musicTrained ||
       (yamMusic >= 0.14 && continuous) ||
-      (seqActiveRatio >= 0.85 && seqAvgTonality >= 0.30);
+      (!this.config.requireRhythmForMusic && seqActiveRatio >= 0.85 && seqAvgTonality >= 0.30);
 
     const activeBpm = bpm >= 60 && bpm <= 190 ? bpm : 118;
     this.dancePhase += dt * (activeBpm / 60) * Math.PI;
